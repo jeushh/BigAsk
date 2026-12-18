@@ -29,3 +29,11 @@ RiceFlow is a multi-tenant platform for independent Cavite rice traders, with pr
 ## Completion report
 
 Report changed paths, conflicts, current task status, checks actually performed, open decisions, and the next dependent task. Do not claim unperformed checks.
+
+## Codex agent workflow
+
+- The main agent owns task coordination, delegation, integration, verification, and the final report. ChatGPT handles architecture decisions and task planning. Codex implements owner-approved tasks. Dot performs read-only background monitoring.
+- Keep simple tasks with the main agent. Use subagents only when delegation provides meaningful value, with no more than two concurrent subagents excluding the coordinator. Do not delegate nested work.
+- Assign explicit, non-overlapping file ownership. Prefer sequential implementation and review when dependencies exist, and parallelize only independent work. The `implementation` agent handles bounded implementation. The `quality_security` agent performs targeted review and authorized testing. Review findings do not authorize fixes or scope expansion.
+- Avoid duplicate exploration and repeated checks against unchanged code. Do not use CodeRabbit. Graphify and Context7 will be configured separately.
+- Do not make unauthorized architectural changes, create branches or pull requests, or commit or push. Historical files under `docs/archive` are non-authoritative.
