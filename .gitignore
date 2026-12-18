@@ -73,6 +73,61 @@ web_modules/
 # Uploaded payment proofs
 uploads/
 
+# Local databases and Flutter generated artifacts
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.dump
+*.dump.*
+*.backup
+*.backup.*
+*.local.sql
+*.local.sql.*
+local-database-dumps/
+!**/fixtures/**/*.db
+!**/fixtures/**/*.db-*
+!**/fixtures/**/*.sqlite3
+!**/fixtures/**/*.sqlite3-*
+!**/fixtures/**/*.dump
+!**/fixtures/**/*.backup
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins-dependencies
+mobile/android/**/build/
+
+# Temporary and editor recovery files
+*.tmp
+*.temp
+*.swp
+*.swo
+*.orig
+*.rej
+*~
+
+# Local private keys and signing artifacts. Public certificates remain trackable.
+*.key
+*.key.pem
+*.private.pem
+*_private.pem
+*-private.pem
+private.pem
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+id_*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+
+# macOS metadata
+.DS_Store
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
