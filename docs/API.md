@@ -50,10 +50,10 @@ Scope the following seller paths to /businesses/{businessId}. Enforce active mem
 {"id":301,"store":"store-a","status":"pending","total_centavos":310000,"currency":"PHP"}
 ```
 
-Stock transaction quantities must be positive. The examples use the proposed positive whole-gram input; this is not approved as a universal precision requirement. Zero is valid for physical and reserved balances, not transaction lines. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, stale accepted terms or state conflicts and 422 for invalid quantities or mixed stores. Example stale-terms response follows.
+Stock transaction request quantities are positive magnitudes; they are not signed ledger movements. Ledger movements use a signed quantity to show direction: receipts/restorations increase physical stock, sales/deductions decrease it, and adjustments may have either sign with a reason. The proposed whole-gram input is not an approved universal precision requirement. Physical and reserved balances remain nonnegative; where holds apply, reserved stock cannot exceed physical stock. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, stale accepted terms or state conflicts and 422 for invalid quantities or mixed stores. Example stale-terms response follows.
 
 ```json
-{"code":"LISTING_TERMS_CHANGED","action":"review_and_reconfirm"}
+{"code":"LISTING_TERMS_CHANGED","action":"review_and_reconfirm","items":[{"listing_id":71,"price_centavos_per_kg":6200,"sack_g":25000,"price_version":4}]}
 ```
 
 Use an Idempotency-Key for writes. Bind keys to caller, operation and business where applicable. Reject changed input with an existing key. Return the original result only after verifying current access. Derive order ownership from the authenticated customer. Never trust a client-supplied price, role, total or business relationship.

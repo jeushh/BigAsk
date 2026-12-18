@@ -2,7 +2,7 @@
 
 Follow DECISIONS.md before implementation.
 
-- Stock-changing transaction quantities must be positive. Whole-gram input is part of the current proposal, not an approved universal quantity precision. Physical and reserved balances may be zero but cannot be negative; when holds are used, reserved ≤ physical and available = physical − reserved. This preserves stock invariants without deciding canonical units or transaction precision.
+- Stock-changing request quantities are positive magnitudes; ledger movement quantities are signed to record direction (receipts/restorations positive, sales/deductions negative, and reasoned adjustments either sign). Do not confuse a positive input with a signed movement. Physical and reserved balances may be zero but cannot be negative; when holds apply, reserved ≤ physical and available = physical − reserved. Whole-gram input is part of the current proposal, not an approved universal precision. Storage units, transaction precision, and the stock model remain unresolved.
 - Money must remain exact and must not use binary floating point. Price storage, price-per-kg conversion, line-total precision, and rounding remain unresolved in `DECISIONS.md`; do not apply a rounding rule before that decision.
 - In the proposed pickup flow, snapshot the accepted pack weight and price only after server-side version validation, using the representation selected by the team. Pending requests have no reservation. An incoming purchase does not increase physical stock until receipt.
 - Lock the relevant stock rows in product ID order within one transaction. Check availability after acquiring locks. Apply all order lines or none. Record a stable request ID, balance changes and ledger entries together.

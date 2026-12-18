@@ -11,7 +11,7 @@ RiceFlow supports independent rice traders through private seller workspaces and
 - Private web workspace for each seller's staff, products, suppliers, inventory, counter sales, orders, reports, and DSS.
 - Shared marketplace for buyers to compare active stores' published offers, choose a seller, place an order, and view their own order history.
 - Flutter/Dart buyer application using the platform API.
-- One logical inventory ledger per seller. One physical location is proposed for the mock; multi-location support is not decided.
+- One logical inventory ledger per seller. One physical location is proposed for the mock; multi-location support is not decided. Historical single-business stock movements used signed quantities: receipts and order-cancellation restorations were positive; sales were negative; adjustments could have either sign with a reason. Positive transaction inputs and signed ledger movements are distinct. The revised stock model remains unresolved.
 - DSS recommendations are seller-specific and require a human decision before changing operational data.
 
 ### Planning assumptions
@@ -123,6 +123,8 @@ This synthetic walkthrough is an acceptance target for the proposed hold model. 
 In a fresh run, cancel after the 12 kg counter sale instead of collecting. A ends at 238 kg on hand, 0 kg held, 238 kg available, and ₱744 in sales. In both runs B remains at 150 kg and ₱0 in sales. Its DSS remains unchanged. A buyer sees only the buyer's own orders. A B manager may see A's published ₱62/kg offer as a marketplace buyer but cannot see A's private balances or reports.
 
 ## 7. Functional requirements retained for planning
+
+Historical inventory semantics: transaction input quantities (including order and purchase-order lines) were positive magnitudes; `stock_movements.qty` was signed, with positive receipt/restoration, negative sale, and either-sign reasoned adjustment. The prior balance was the sum of signed movements and could not fall below zero. These historical semantics are retained for reconciliation and do not select the revised stock model, storage unit, or transaction precision.
 
 These requirements remain in the scope unless a recorded decision changes them. Details marked as conflicts must be reconciled before dependent implementation.
 
