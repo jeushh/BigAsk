@@ -1,19 +1,19 @@
 # Proposed marketplace API
 
-Planning contract only; no endpoints are implemented or approved yet. Use a versioned API and resolve identity on the server. The examples assume grams and centavos; confirm storage, transport, framework, and error-format rules before implementation. These paths presume the proposed hold and pickup flow.
+Planning contract only; no endpoints are implemented or approved yet. Use a versioned API and resolve identity on the server. Apply distinct policies by audience: public reads return only published, allow-listed fields; private seller operations require active business membership, role, and permission; buyer operations require ownership of the order; platform review operations require explicit reviewer permission and do not imply seller access. The examples assume grams and centavos; confirm storage, transport, framework, and error-format rules before implementation. These paths presume the proposed hold and pickup flow.
 
 |Method and path|Audience|Behavior|
 |---|---|---|
 |POST /seller-applications|Signed-in applicant|Submit business for review|
-|POST /admin/applications/{id}/decision|Platform reviewer|Record decision with reason|
+|POST /admin/applications/{id}/decision|Platform reviewer|Require explicit reviewer permission; record decision with reason|
 |GET /stores|Public|List active storefronts with published offers|
 |GET /listings?variety=Jasmine|Public|Compare active offers by store and unit price|
 |GET /stores/{slug}/listings|Public|Read a store’s published offers|
 |POST /orders|Buyer|Validate all lines against one active seller and create a pending order|
-|GET /me/orders and GET /me/orders/{id}|Buyer|Read personal history and status|
-|POST /me/orders/{id}/cancel|Buyer|Cancel an eligible personal order under the agreed cutoff|
+|GET /me/orders and GET /me/orders/{id}|Buyer|Read only orders owned by the authenticated buyer|
+|POST /me/orders/{id}/cancel|Buyer|Cancel only an eligible order owned by the authenticated buyer, under the agreed cutoff|
 
-Scope the following staff paths to /businesses/{businessId}. Enforce active membership and permission for each action.
+Scope the following seller paths to /businesses/{businessId}. Enforce active membership, role, and permission for each action.
 
 |Method and path|Behavior|
 |---|---|
@@ -27,7 +27,7 @@ Scope the following staff paths to /businesses/{businessId}. Enforce active memb
 |POST /orders/{id}/fulfill|Record payment, collection and one sale|
 |GET /restock|Read owner-only DSS inputs and advice|
 
-### Comparison response
+## Comparison response
 
 ```json
 {"items":[
@@ -36,19 +36,19 @@ Scope the following staff paths to /businesses/{businessId}. Enforce active memb
 ]}
 ```
 
-### Pickup request
+## Pickup request
 
 ```json
 {"store":"store-a","lines":[{"listing_id":71,"quantity_g":50000,"price_version":3}],"pickup_at":"2027-01-08T14:00:00+08:00"}
 ```
 
-### Created order
+## Created order
 
 ```json
 {"id":301,"store":"store-a","status":"pending","total_centavos":310000,"currency":"PHP"}
 ```
 
-Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, version or state conflicts and 422 for invalid quantities or mixed stores. Example 409 body follows.
+Stock transaction quantities must be positive whole-gram values; zero is valid for balances, not transaction lines. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, version or state conflicts and 422 for invalid quantities or mixed stores. Example 409 body follows.
 
 ```json
 {"code":"PRICE_CHANGED","action":"refresh_and_confirm"}

@@ -14,7 +14,7 @@ This record separates selected product direction from implementation proposals a
 
 The previous tracked docs describe one business and one warehouse, NestJS/TypeScript/TypeORM, a React web app, Expo mobile, an admin/staff/customer role model, delivery and pickup, COD/GCash/bank transfer with proof uploads, a multi-stage order status flow, confirmation-time stock deduction, DECIMAL(10,2) money, whole-package quantities, and a weekly four-week DSS. These requirements conflict with or do not specify the newly selected multi-business marketplace and stack. No application implementation or RF-001 package exists in the current checkout. The supplied Phase 0 ZIP is a separate planning snapshot with a static prototype and draft SQL, not a live implementation.
 
-The following prior requirements are preserved for review rather than silently discarded: supplier and purchase-order workflows; low-stock alerts and inventory ledger; delivery and pickup fulfillment; wholesale approval; payment verification and proof storage; order status history and receipts; reports, ABC classification, price/margin trends; weekly forecast methods and simulated-data labeling.
+The following prior requirements are preserved for review rather than silently discarded: HTTPS, secure password hashing, login rate limiting, supplier and purchase-order workflows, low-stock alerts and inventory ledger, delivery and pickup fulfillment, wholesale approval, payment verification and proof storage, order status history and receipts, reports, ABC classification, price/margin trends, weekly forecast methods, and simulated-data labeling.
 
 ## Proposed, not yet approved for implementation
 

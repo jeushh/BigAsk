@@ -15,10 +15,11 @@ RiceFlow is a multi-tenant platform for independent Cavite rice traders, with pr
 
 ## Rules
 
-- Enforce business membership and role on every private seller operation. Platform administration does not grant access to private seller data. Buyers can read only their own orders.
+- Enforce an active business membership, role, and permission on every private seller operation. Buyer operations use separate buyer-ownership checks. Platform reviewer operations require an explicit reviewer permission; neither buyer status nor platform review permission grants seller access.
 - Public marketplace reads expose approved fields from active sellers and published listings only. Never expose exact stock, costs, private notes, or forecasts.
 - Preserve existing work. Report conflicts before changing behavior. Treat proposals in `docs/DECISIONS.md` as unresolved until recorded as decisions.
 - Keep quantities and money exact. Never use binary floating point for financial values. The storage unit and rounding rule still need a decision.
+- Preserve the prior authentication baseline: HTTPS, secure password hashing, and login rate limiting.
 - Inventory, orders, holds, sales, and receipts must be consistent and transactional when implemented. Use a single approved stock model; do not mix confirmation-time deduction with confirmation-time holds.
 - DSS advice is private to its seller, uses simulated data until supported by real evidence, and never changes records without a human action.
 - Do not add application code, migrations, dependencies, or external writes unless the selected task authorizes them. Do not commit, push, or merge without explicit instruction.

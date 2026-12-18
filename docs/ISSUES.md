@@ -1,4 +1,5 @@
 # RiceFlow · Codex task sheet
+
 **Option C · Integrated management + marketplace**
 18 December 2026 · Thesis A · jeushh/BigAsk
 
@@ -53,10 +54,10 @@ Work only on the selected RiceFlow task in jeushh/BigAsk. Follow the current app
 
 ```text
 RF-001 | Application foundation
-Inspect existing work first. Reuse completed setup. Scaffold only the approved PHP web/API foundation, PostgreSQL configuration, Tailwind and shadcn/ui. Agree the Flutter folder and API base URL with Mendoza. Document actual local commands and example variables without secrets.
+Inspect existing work first. Reuse completed setup. Scaffold only the approved PHP web/API foundation, PostgreSQL configuration, Tailwind and shadcn/ui. Agree the Flutter folder and API base URL with Mendoza. Document actual local commands and example variables without secrets. Restore CI coverage from the earlier Phase 0 issue: configure GitHub Actions to install dependencies and run the checks for packages that exist. Keep unconfirmed framework and package commands conditional on the RF-001 stack decision.
 
 Acceptance evidence
-From a clean checkout, show the welcome page and a safe health response, and document a working PostgreSQL connection. Record missing tools.
+From a clean checkout, show the welcome page and a safe health response, and document a working PostgreSQL connection. Record missing tools. The CI workflow must run on pull requests and branch pushes, install the selected toolchains and dependencies, run configured formatting/lint/static analysis and tests (including type checks where applicable), and perform PostgreSQL migration up/down or equivalent database checks. A CI run is complete only when its workflow URL and commit show success; do not claim CI passed from configuration alone.
 ```
 
 ## RF-001A · Optional review setup
@@ -92,10 +93,10 @@ Demonstrate unique membership per user and business, valid membership across two
 
 ```text
 RF-003 | Authentication and access
-Implement web sign-in, mobile authentication, logout, revocation and policy checks. A buyer account alone has no merchant privileges. Resolve active business membership on the server. Prevent callers from granting themselves staff or platform roles.
+Implement web sign-in, mobile authentication, logout, revocation and policy checks. Retain HTTPS, secure password hashing (Argon2id or bcrypt), and login rate limiting. A buyer account alone has no merchant privileges. Resolve active business membership for seller operations; use buyer ownership checks for buyer orders and explicit platform reviewer permission for review operations. Prevent callers from granting themselves staff or platform roles.
 
 Acceptance evidence
-Record outcomes for anonymous, buyer, authorized staff, wrong business, revoked member and administrator requests. Include a direct URL or API attempt.
+Record outcomes for anonymous, buyer, authorized staff, wrong business, revoked member, and unauthorized/authorized platform reviewer requests. Show a buyer can read their own order but not another buyer's order. Include a direct URL or API attempt. Demonstrate HTTPS configuration, the selected secure password hasher, and login rate limiting without exposing credentials.
 ```
 
 ## RF-004 · Platform administration
@@ -105,10 +106,10 @@ Record outcomes for anonymous, buyer, authorized staff, wrong business, revoked 
 
 ```text
 RF-004 | Platform administration
-Build a restricted application review queue with synthetic pending records. Record the reviewer, time, reason and transitions for approval, rejection and suspension. Make activation state available to the publication policy.
+Build a restricted application review queue with synthetic pending records. Require explicit platform reviewer permission, separate from seller membership. Record the reviewer, time, reason and transitions for approval, rejection and suspension. Make activation state available to the publication policy.
 
 Acceptance evidence
-Show an authorized decision and a forbidden seller self-approval. An administrator without a membership cannot inspect private sales, supplier costs or forecasts.
+Show an authorized reviewer decision and a forbidden seller self-approval. A reviewer without seller membership cannot inspect private sales, supplier costs or forecasts.
 ```
 
 ## RF-005 · Seller registration

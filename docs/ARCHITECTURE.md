@@ -16,7 +16,9 @@ flowchart TD
   Public --> Validate{"One active seller, current listing and price?"}
   Validate -->|No| Deny
   Validate -->|Yes| Service
-  Reviewer["Platform reviewer"] --> Review["Application and seller status"]
+  Reviewer["Platform reviewer"] --> ReviewAuth{"Explicit reviewer permission?"}
+  ReviewAuth -->|No| Deny
+  ReviewAuth -->|Yes| Review["Application and seller status only"]
   Review --> DB
 ```
 
@@ -40,7 +42,9 @@ Manual application review is not approved behavior yet. Record reviewer, decisio
 
 ## Enforcement locations
 
-- Resolve user, active business membership, role, and permission on every private API request. Never trust a business ID, role, buyer ID, or total supplied by a client.
+- For private seller operations, require an authenticated user with active membership in the selected business and the role and permission for that operation. Never trust a client-supplied business ID, role, buyer ID, or total.
+- For buyer operations, authenticate the buyer and authorize each order read or cancellation against that buyer's ownership. A buyer does not need seller membership to read their own order.
+- For platform review operations, require an explicit platform reviewer permission. Reviewer access is limited to the review and seller-status functions granted by that permission; it does not grant seller membership or private seller-data access.
 - Check that every child resource (product, listing, order, supplier, purchase, movement, report) belongs to the same business context as its parent.
 - Bind buyer order reads and cancellation to the authenticated buyer, even when an order ID is guessed or enumerated.
 - Scope asynchronous jobs, report exports, notifications, cache keys, search results, logs, and DSS inputs by business and intended audience.

@@ -2,7 +2,7 @@
 
 | Stage | Work | Evidence |
 |---|---|---|
-| Weeks 1–2 | RF-000R, 001, optional 001A | Agreed rules and runnable foundation |
+| Weeks 1–2 | RF-000R, 001, optional 001A | Agreed rules, runnable foundation, and RF-001 CI workflow evidence |
 | Weeks 3–4 | RF-002 through 006 | Two approved sellers, separate accounts and roles |
 | Weeks 5–6 | RF-007, 008, 010 and 011 | Published offers, receipts, cashier sale and API examples |
 | Weeks 7–8 | RF-012 and 013 | A Flutter order reaches its chosen store |

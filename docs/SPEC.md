@@ -25,7 +25,7 @@ RiceFlow supports independent rice traders through private seller workspaces and
 
 | Actor | Scope and allowed work | Must be denied by default |
 |---|---|---|
-| Platform reviewer | Review seller applications; record approval, rejection, or suspension and reason. | Private stock, supplier cost, sales, order, report, or DSS access unless separately a member of that business. |
+| Platform reviewer | Review seller applications and seller status only when explicitly granted the reviewer permission. | Private stock, supplier cost, sales, orders, reports, or DSS; reviewer permission does not replace seller membership. |
 | Business owner | Manage an authorized business's staff, products, listings, stock, suppliers, sales, orders, reports, and DSS. | Any other business's private records. |
 | Stock handler | Perform permitted receipts, counts, adjustments, and inventory views for assigned business. | Staff administration, platform review, or other business data. |
 | Cashier | Make counter sales and handle the assigned business's pickup workflow if authorized. | Membership changes, private supplier costs unless granted, other businesses' ledgers, and unrelated orders. |
@@ -35,7 +35,7 @@ These roles are a planning matrix. Membership roles, permission granularity, and
 
 ## 3. Tenant boundaries and public data
 
-A business is an independent trader and the tenant boundary for private operational data. Every private business record and operation must resolve an active membership and permission on the server. A client-supplied business identifier is context only; it never proves access. Switching active business must clear old page state and isolate API caches, notifications, background jobs, and exports.
+A business is an independent trader and the tenant boundary for private operational data. Every private seller operation requires an authenticated user with active membership in that business and the appropriate role and permission. Buyer operations use separate authentication and ownership checks; buyers do not need seller membership to read their own orders. Platform review operations require explicit reviewer permission and remain limited to that scope. A client-supplied business identifier is context only; it never proves access. Switching active business must clear old page state and isolate API caches, notifications, background jobs, and exports.
 
 The shared marketplace is a deliberately limited public surface. It returns only fields approved for publication, such as store name/municipality, variety, grade when known, price per kg, pack size, listing state, and a coarse availability indicator. It never returns exact private stock balances, purchase costs, supplier details, staff notes, sales, or DSS results. Only active sellers and published offers are selectable for a new order. Old orders remain visible to their buyer and selected seller under the final access policy.
 
@@ -128,7 +128,7 @@ These requirements remain in the scope unless a recorded decision changes them. 
 
 - Identity: sign-in, sign-out/revocation, buyer identity, business memberships, server-side authorization, and platform review. Never let a client grant itself a role.
 - Products and listings: seller-private product records, safe deactivation, independently published offer records, price and pack snapshots, and no leakage of private fields.
-- Inventory: a ledger for receipts, counter sales, holds/releases if approved, and reasoned adjustments. Balances cannot become negative; changes must be atomic and auditable.
+- Inventory: a ledger for receipts, counter sales, holds/releases if approved, and reasoned adjustments. Every stock-changing transaction quantity is a positive whole-gram amount. Physical and reserved balances are nonnegative, and reserved cannot exceed physical when holds are used. Changes must be atomic and auditable. The canonical database unit remains an open decision.
 - Procurement: seller-owned suppliers and purchase orders, receipt posting through the inventory service, and duplicate receipt protection. The earlier full-receive workflow and DSS inbound quantities need reconciliation.
 - Counter sales: cashier workflow, server-calculated totals, immutable line snapshots, stock safety, one receipt per operation, and retry protection.
 - Marketplace orders: buyer-owned history, selected seller, listing and price validation, recorded status transitions, and cancellation rules chosen before RF-013.
@@ -138,9 +138,9 @@ These requirements remain in the scope unless a recorded decision changes them. 
 
 ## 8. Data and security constraints
 
-The approved storage representation for weights, quantities, prices, and rounding is unresolved. Until selected, examples must identify their units and implementations must not mix decimal floating point with integer minor units. Store order and sale price/weight snapshots so later listing edits do not change history.
+The approved storage representation for weights, quantities, prices, and price rounding is unresolved. The validated stock transaction input is a positive whole-gram amount; this does not by itself approve grams as the canonical database unit. Until storage and pricing are selected, examples must identify their units and implementations must not mix decimal floating point with integer minor units. Store order and sale price/weight snapshots so later listing edits do not change history.
 
-Collect only necessary personal data. Use synthetic demo accounts and data. Protect credentials and payment artifacts. Paginate list APIs. Validate input at the API boundary. Authorize every private read and write on the server. Never commit secrets, real customer data, or unredacted private records.
+Use HTTPS for application and API traffic. Hash passwords with a secure password-hashing algorithm such as Argon2id or bcrypt, and rate-limit login attempts. Collect only necessary personal data. Use synthetic demo accounts and data. Protect credentials and payment artifacts. Paginate list APIs. Validate input at the API boundary. Authorize every private read and write on the server under the seller, buyer, or reviewer policy for that operation. Never commit secrets, real customer data, or unredacted private records.
 
 ## 9. API, database, DSS, and delivery references
 

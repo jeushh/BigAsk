@@ -4,7 +4,7 @@ Only mark work complete when a reviewer can repeat the workflow using persistent
 
 |Capability|Proposed points|Tasks|Evidence|
 |---|---:|---|---|
-|Access and isolation|10|002, 003, 006, 016|A cashier cannot retrieve B’s ledger or export. A buyer cannot open another buyer’s order.|
+|Access and isolation|10|002, 003, 006, 016|Mandatory: authorized staff can read their own business ledger but a cashier in A cannot retrieve B’s ledger; a buyer cannot open another buyer’s order; and a platform reviewer without seller membership cannot inspect private seller data. If RF-015 exports exist in the reviewed build, verify cross-business export denial; otherwise mark export evidence pending RF-015.|
 |Seller onboarding and publication|10|004–007|Review two applications, activate both, hide one listing, verify visibility.|
 |Inventory|15|008, 013|Receipt, hold, release, stock race, rollback and balance reconciliation.|
 |Counter sales|10|010, 013|One receipt per operation and correct stock alongside pending pickups.|
@@ -17,4 +17,4 @@ Only mark work complete when a reviewer can repeat the workflow using persistent
 
 The first six rows total 65 out of 100. RF-017 and RF-018 consolidate evidence for those rows without adding points. The working-system target is 60–70%. No completion percentage is being claimed.
 
-Chapter 1 covers problems, goals and boundaries at participating stores. Chapter 2 compares related systems, marketplace design, inventory integrity and forecasting evidence. Chapter 3 explains participants, consent, system architecture, instruments, security checks and forecast evaluation. Distinguish field observations from simulations.
+Chapter 1 covers problems, goals and boundaries at participating stores. Chapter 2 compares related systems, marketplace design, inventory integrity and forecasting evidence. The methodology chapter explains participants, consent, system architecture, instruments, security checks, and forecast evaluation. Distinguish field observations from simulations.

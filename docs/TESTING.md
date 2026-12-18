@@ -8,13 +8,13 @@ The supplied Phase 0 ZIP includes `prototype/RiceFlow.html` and `tests/dashboard
 
 ## Future tenant and transaction checks
 
-- Create two synthetic businesses, separate staff, and two buyers. Verify a staff member cannot read or change another business's products, stock, orders, reports, purchases, exports, or DSS. Verify a buyer cannot read another buyer's order.
-- Verify platform review access does not grant private seller access. Verify pending or rejected sellers and hidden offers cannot receive new orders.
+- Create two synthetic businesses, separate staff, and two buyers; confirm seller reads and writes require active membership, role, and permission. Check that staff cannot read or change another business's products, stock, orders, reports, purchases, or DSS, and that a buyer cannot read another buyer's order.
+- Confirm platform review requires explicit reviewer permission and does not grant private seller access. Check that pending or rejected sellers and hidden offers cannot receive new orders.
 - Compare two offers, select one seller, and reject a mixed-seller request without partial effects. Reject stale price versions and verify totals are recomputed on the server.
-- Under the selected stock model, test stock receipt, counter sale, order confirmation, cancellation, paid pickup, duplicate requests, rollback, and concurrent attempts for the last quantity. Assert balance and money reconciliation.
-- Verify a supplier or product from business B cannot be referenced by a purchase or stock movement for business A.
-- Verify reports, exports, cache keys, async work, and identical product names remain scoped to each business.
-- Verify DSS inputs and results are independent by business; pending, canceled, declined, duplicate, and counter-sale treatment must match the method the team approves.
+- Under the selected stock model, test positive whole-gram transaction quantities, zero and nonnegative balances, `reserved ≤ physical`, stock receipt, counter sale, order confirmation, cancellation, paid pickup, duplicate requests, rollback, and concurrent attempts for the last quantity. Assert balance and money reconciliation.
+- Check that a supplier or product from business B cannot be referenced by a purchase or stock movement for business A.
+- Confirm reports, exports (when RF-015 is implemented), cache keys, async work, and identical product names remain scoped to each business.
+- Ensure DSS inputs and results are independent by business; pending, canceled, declined, duplicate, and counter-sale treatment must match the method the team approves.
 
 ## Two-store acceptance scenario
 

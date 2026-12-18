@@ -2,10 +2,11 @@
 
 Follow DECISIONS.md before implementation.
 
-- Use kg in screens, positive whole grams internally and integer centavos per kg. Snapshot sack weight and price at transaction time. Round each line once to the nearest centavo, half up. Confirm independent wholesale prices with the client.
-- Available = physical stock less confirmed holds. Pending requests have no hold. An incoming purchase does not increase physical stock until receipt.
+- Stock-changing transaction quantities must be positive whole-gram values. Physical and reserved balances may be zero but cannot be negative; when holds are used, reserved ≤ physical and available = physical − reserved. This validates transaction quantity and stock invariants without deciding the canonical database unit.
+- Money must remain exact and must not use binary floating point. Price storage, price-per-kg conversion, line-total precision, and rounding remain unresolved in `DECISIONS.md`; do not apply a rounding rule before that decision.
+- Snapshot the accepted pack weight and price using the exact representation selected by the team. Pending requests have no reservation. An incoming purchase does not increase physical stock until receipt.
 - Lock the relevant stock rows in product ID order within one transaction. Check availability after acquiring locks. Apply all order lines or none. Record a stable request ID, balance changes and ledger entries together.
-- A counter sale deducts physical stock immediately. A confirmed pickup deducts physical and reserved quantities together and creates one sale. A cancellation releases a hold once. Disallow canceling a fulfilled order.
+- A counter sale consumes available stock and deducts physical stock immediately. A confirmed pickup deducts physical stock and releases its reserved quantity together, then creates one sale. A cancellation releases a reservation once. Disallow canceling a fulfilled order.
 - Use Asia/Manila business days. Save timestamps with an offset. Keep adjustments traceable to a staff member and reason.
 
 ```mermaid
