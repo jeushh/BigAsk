@@ -86,7 +86,7 @@ Proposed first marketplace journey:
 1. Buyer searches by rice variety and municipality and compares published offers using common units.
 2. Buyer selects one seller. The seller remains visible through product detail, cart, review, and order tracking.
 3. The cart contains offers from one seller only. Adding an offer from another seller requires a clear keep-or-replace choice. The server rejects mixed-seller orders even if the client is bypassed.
-4. At checkout, the server validates listing ownership, seller/listing state, quantity, current price, and buyer identity. It recomputes totals and stores immutable price and pack-size snapshots.
+4. At checkout, the server validates listing ownership, seller/listing state, quantity, current terms, and buyer identity. In the proposed pickup contract, `price_version` changes whenever listing price or pack weight changes; stale accepted terms require buyer reconfirmation. The server recomputes totals and, after successful version validation, stores immutable price and pack-size snapshots.
 5. The seller sees only its own incoming order. The buyer can view only their own orders across stores. A buyer cannot infer another buyer's identity or history.
 6. Fulfillment and payment follow the state model chosen before RF-013. Pay-on-pickup is the current proposal; the previous delivery and online payment flows remain a conflict to resolve.
 
@@ -128,7 +128,7 @@ These requirements remain in the scope unless a recorded decision changes them. 
 
 - Identity: sign-in, sign-out/revocation, buyer identity, business memberships, server-side authorization, and platform review. Never let a client grant itself a role.
 - Products and listings: seller-private product records, safe deactivation, independently published offer records, price and pack snapshots, and no leakage of private fields.
-- Inventory: a ledger for receipts, counter sales, holds/releases if approved, and reasoned adjustments. Every stock-changing transaction quantity is a positive whole-gram amount. Physical and reserved balances are nonnegative, and reserved cannot exceed physical when holds are used. Changes must be atomic and auditable. The canonical database unit remains an open decision.
+- Inventory: a ledger for receipts, counter sales, holds/releases if approved, and reasoned adjustments. Stock-changing transaction quantities must be positive. The current proposal uses whole-gram input, but this is not an approved universal precision. Physical and reserved balances are nonnegative, and reserved cannot exceed physical when holds are used. Changes must be atomic and auditable. Canonical units and transaction precision remain open decisions.
 - Procurement: seller-owned suppliers and purchase orders, receipt posting through the inventory service, and duplicate receipt protection. The earlier full-receive workflow and DSS inbound quantities need reconciliation.
 - Counter sales: cashier workflow, server-calculated totals, immutable line snapshots, stock safety, one receipt per operation, and retry protection.
 - Marketplace orders: buyer-owned history, selected seller, listing and price validation, recorded status transitions, and cancellation rules chosen before RF-013.
@@ -138,7 +138,7 @@ These requirements remain in the scope unless a recorded decision changes them. 
 
 ## 8. Data and security constraints
 
-The approved storage representation for weights, quantities, prices, and price rounding is unresolved. The validated stock transaction input is a positive whole-gram amount; this does not by itself approve grams as the canonical database unit. Until storage and pricing are selected, examples must identify their units and implementations must not mix decimal floating point with integer minor units. Store order and sale price/weight snapshots so later listing edits do not change history.
+The approved storage representation and transaction precision for weights, quantities, prices, conversions, and rounding are unresolved. The current proposal uses positive whole-gram transaction input; that is not a universal requirement or approval of grams as the canonical database unit. Until storage and pricing are selected, examples must identify their proposed units and implementations must not mix decimal floating point with integer minor units. Store order and sale price/weight snapshots so later listing edits do not change history.
 
 Use HTTPS for application and API traffic. Hash passwords with a secure password-hashing algorithm such as Argon2id or bcrypt, and rate-limit login attempts. Collect only necessary personal data. Use synthetic demo accounts and data. Protect credentials and payment artifacts. Paginate list APIs. Validate input at the API boundary. Authorize every private read and write on the server under the seller, buyer, or reviewer policy for that operation. Never commit secrets, real customer data, or unredacted private records.
 

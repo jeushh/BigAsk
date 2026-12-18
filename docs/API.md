@@ -1,6 +1,6 @@
 # Proposed marketplace API
 
-Planning contract only; no endpoints are implemented or approved yet. Use a versioned API and resolve identity on the server. Apply distinct policies by audience: public reads return only published, allow-listed fields; private seller operations require active business membership, role, and permission; buyer operations require ownership of the order; platform review operations require explicit reviewer permission and do not imply seller access. The examples assume grams and centavos; confirm storage, transport, framework, and error-format rules before implementation. These paths presume the proposed hold and pickup flow.
+Planning contract only; no endpoints are implemented or approved yet. Use a versioned API and resolve identity on the server. Apply distinct policies by audience: public reads return only published, allow-listed fields; private seller operations require active business membership, role, and permission; buyer operations require ownership of the order; platform review operations require explicit reviewer permission and do not imply seller access. The example gram and centavo fields are illustrative proposal terms; canonical units, money representation, conversions, and rounding remain unresolved. These paths use the proposed hold and pickup flow. Resolve the framework, transport, and error format before implementation.
 
 |Method and path|Audience|Behavior|
 |---|---|---|
@@ -42,16 +42,19 @@ Scope the following seller paths to /businesses/{businessId}. Enforce active mem
 {"store":"store-a","lines":[{"listing_id":71,"quantity_g":50000,"price_version":3}],"pickup_at":"2027-01-08T14:00:00+08:00"}
 ```
 
+`price_version` is the accepted listing-terms version and changes whenever the listing price or pack weight changes. Before creating the order, the server validates the submitted version against the current listing. A stale version returns HTTP 409 with the updated terms and requires buyer reconfirmation. After successful validation, snapshot the accepted price and pack weight.
+
 ## Created order
 
 ```json
 {"id":301,"store":"store-a","status":"pending","total_centavos":310000,"currency":"PHP"}
 ```
 
-Stock transaction quantities must be positive whole-gram values; zero is valid for balances, not transaction lines. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, version or state conflicts and 422 for invalid quantities or mixed stores. Example 409 body follows.
+Stock transaction quantities must be positive. The examples use the proposed positive whole-gram input; this is not approved as a universal precision requirement. Zero is valid for physical and reserved balances, not transaction lines. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, stale accepted terms or state conflicts and 422 for invalid quantities or mixed stores. Example stale-terms response follows.
 
 ```json
-{"code":"PRICE_CHANGED","action":"refresh_and_confirm"}
+{"code":"LISTING_TERMS_CHANGED","action":"review_and_reconfirm"}
 ```
 
 Use an Idempotency-Key for writes. Bind keys to caller, operation and business where applicable. Reject changed input with an existing key. Return the original result only after verifying current access. Derive order ownership from the authenticated customer. Never trust a client-supplied price, role, total or business relationship.
+
