@@ -1,0 +1,57 @@
+# Proposed marketplace API
+
+Planning contract only; no endpoints are implemented or approved yet. Use a versioned API and resolve identity on the server. The examples assume grams and centavos; confirm storage, transport, framework, and error-format rules before implementation. These paths presume the proposed hold and pickup flow.
+
+|Method and path|Audience|Behavior|
+|---|---|---|
+|POST /seller-applications|Signed-in applicant|Submit business for review|
+|POST /admin/applications/{id}/decision|Platform reviewer|Record decision with reason|
+|GET /stores|Public|List active storefronts with published offers|
+|GET /listings?variety=Jasmine|Public|Compare active offers by store and unit price|
+|GET /stores/{slug}/listings|Public|Read a store’s published offers|
+|POST /orders|Buyer|Validate all lines against one active seller and create a pending order|
+|GET /me/orders and GET /me/orders/{id}|Buyer|Read personal history and status|
+|POST /me/orders/{id}/cancel|Buyer|Cancel an eligible personal order under the agreed cutoff|
+
+Scope the following staff paths to /businesses/{businessId}. Enforce active membership and permission for each action.
+
+|Method and path|Behavior|
+|---|---|
+|PATCH /products/{id}|Update private product information|
+|PATCH /listings/{id}|Update publication or price|
+|POST /receipts and POST /sales|Receive stock or issue a counter sale|
+|GET /orders|Read orders for this business|
+|POST /orders/{id}/confirm|Reserve available stock|
+|POST /orders/{id}/decline|Decline a pending order|
+|POST /orders/{id}/cancel|Release any confirmed hold|
+|POST /orders/{id}/fulfill|Record payment, collection and one sale|
+|GET /restock|Read owner-only DSS inputs and advice|
+
+### Comparison response
+
+```json
+{"items":[
+ {"store":"store-a","listing_id":71,"variety":"Jasmine","price_centavos_per_kg":6200,"sack_g":25000,"in_stock":true,"price_version":3},
+ {"store":"store-b","listing_id":82,"variety":"Jasmine","price_centavos_per_kg":6500,"sack_g":25000,"in_stock":true,"price_version":1}
+]}
+```
+
+### Pickup request
+
+```json
+{"store":"store-a","lines":[{"listing_id":71,"quantity_g":50000,"price_version":3}],"pickup_at":"2027-01-08T14:00:00+08:00"}
+```
+
+### Created order
+
+```json
+{"id":301,"store":"store-a","status":"pending","total_centavos":310000,"currency":"PHP"}
+```
+
+Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, version or state conflicts and 422 for invalid quantities or mixed stores. Example 409 body follows.
+
+```json
+{"code":"PRICE_CHANGED","action":"refresh_and_confirm"}
+```
+
+Use an Idempotency-Key for writes. Bind keys to caller, operation and business where applicable. Reject changed input with an existing key. Return the original result only after verifying current access. Derive order ownership from the authenticated customer. Never trust a client-supplied price, role, total or business relationship.
