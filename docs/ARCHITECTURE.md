@@ -1,54 +1,51 @@
-# Proposed RiceFlow architecture and tenant boundaries
+# Approved RiceFlow architecture and tenant boundaries
 
-The selected product direction requires private seller workspaces and a public marketplace. A shared PHP application and PostgreSQL schema are the current architecture proposal; the PHP framework and web integration remain open. Seller web and Flutter API requests should call shared business rules so stock and order behavior cannot diverge by client.
+The approved direction is a PHP/Laravel multi-tenant modular monolith using PostgreSQL, Inertia.js, React/TypeScript, Tailwind CSS, shadcn/ui, Flutter/Dart, Laravel Sanctum, and a versioned REST API. A shared database and schema hold independent business tenants and their branches. Supabase and unapproved microservices are excluded. This is the target architecture, not a claim that each component is implemented.
 
 ```mermaid
 flowchart TD
-  Web["Seller web workspace"] --> Auth{"Resolve active membership and permission"}
-  Auth -->|Allowed| Service["Business-scoped services"]
-  Auth -->|Denied| Deny["Deny"]
-  Service --> DB[("PostgreSQL")]
-  Service --> Reports["Private reports and DSS"]
-  Flutter["Flutter marketplace"] --> Public["Published-field offer query"]
-  Flutter --> Own{"Authenticated buyer owns order?"}
+  Web["Seller web workspace"] --> Policy{"Laravel Policy: active tenant membership, role, permission"}
+  Policy -->|Allowed| Service["Tenant-scoped business service"]
+  Policy -->|Denied| Deny["Deny"]
+  Service --> RLS{"PostgreSQL RLS with transaction-local tenant context"}
+  RLS --> DB[("Shared PostgreSQL schema")]
+  RLS -->|No context or mismatch| Deny
+  Flutter["Flutter buyer app"] --> Public["Versioned public offer API, allow-listed fields"]
+  Flutter --> Own{"Buyer owns requested order?"}
+  Own -->|Yes| History["Buyer order history"]
   Own -->|No| Deny
-  Own -->|Yes| History["Personal order history"]
-  Public --> Validate{"One active seller, current listing and price?"}
-  Validate -->|No| Deny
-  Validate -->|Yes| Service
-  Reviewer["Platform reviewer"] --> ReviewAuth{"Explicit reviewer permission?"}
-  ReviewAuth -->|No| Deny
-  ReviewAuth -->|Yes| Review["Application and seller status only"]
-  Review --> DB
+  Public --> Checkout["Authorized order service"]
+  Checkout -->|Selected seller orders, atomic initial reservation| Service
+  Reviewer["Platform reviewer"] --> Review{"Explicit reviewer permission"}
+  Review -->|Allowed, review scope only| Service
+  Review -->|Denied| Deny
 ```
 
-Platform-wide privileges do not confer access to private business records. A public listing read uses an explicit field allowlist and does not expose exact balances, supplier costs, sales, orders, or forecasts. Buyer history is scoped to the authenticated buyer. Seller order queues are scoped to the seller business and assigned permissions.
+## Isolation enforcement
 
-## Application and publication proposal
+- Every private seller operation requires authenticated identity, active membership in the tenant, and the operation's role and permission. Laravel Policies enforce application authorization. Client-supplied tenant identifiers only select context and never grant access.
+- PostgreSQL RLS provides a second enforcement layer. Application database roles must not have `BYPASSRLS`; table ownership and migration privileges must not be used by runtime application connections. Exact role grants and policy expressions require an approved implementation design.
+- Set tenant context transaction-locally for each operation, validate it against the authenticated membership, and ensure it is cleared on transaction completion. Before implementation, specify behavior for pooled/reused connections, transaction nesting, exceptions, and connections without tenant context. Missing or invalid context must deny access.
+- Background jobs, scheduled tasks, reports, exports, cache keys, notifications, and logs must carry and revalidate the intended tenant and actor context. Jobs must not inherit stale session state from a reused connection.
+- Use tenant-aware foreign keys and database constraints, including for branches and child records. Test cross-tenant access and integrity at both policy and database layers. Keep audit trails for privileged and material business actions.
+- Buyer access is separate from tenant membership. Authenticate the buyer and check ownership on every order read and cancellation. A seller membership does not grant buyer access to another customer's account or history.
+- Platform review actions require an explicit reviewer permission and are limited to assigned review functions. Reviewer access does not imply seller membership or access to private stock, sales, suppliers, orders, reports, payments, or DSS.
+- Public marketplace queries expose only approved fields from active tenants and published listings. Never return exact stock, costs, private notes, payments, or forecasts. Order creation and seller actions recheck listing, tenant, price-version, buyer, and permission state server-side.
 
-```mermaid
-flowchart TD
-  A["Seller application"] --> R{"Authorized reviewer"}
-  R -->|Reject| N["Record reason and decision"]
-  R -->|Approve| B["Activate business and owner membership"]
-  B --> L["Owner publishes listing"]
-  L --> P["Public marketplace listing"]
-  P --> S{"Seller active and listing published?"}
-  S -->|No| H["Hide and block new orders"]
-  S -->|Yes| C["Allow buyer selection"]
-```
+## Transaction and marketplace boundaries
 
-Manual application review is not approved behavior yet. Record reviewer, decision, reason, and time if adopted; make activation retry-safe. Decide how suspension handles open orders and holds.
+Shared Laravel domain services should own inventory, order, payment, procurement, and financial rules used by web, REST, and background-job entry points. Store quantities as integer grams and finalized money as integer centavos. Use exact decimal intermediates and the approved half-up rounding rule at transaction boundaries, with server-side calculations and immutable transaction snapshots.
 
-## Enforcement locations
+Use an auditable perpetual inventory ledger, transactional stock balances, and separate reservations. A valid submitted order reserves available stock. Reservations do not reduce physical stock. Fulfillment reduces physical and reserved stock in one transaction. Cancellation releases reservations once. Direct sales, transfers, damaged-stock removals, and receipts must respect reserved quantities. Apply suitable locks, idempotency, and rollback behavior. Multi-seller checkout creates separate seller orders while the initial reservations are all-or-nothing. Exact transaction and recovery boundaries remain to be designed.
 
-- For private seller operations, require an authenticated user with active membership in the selected business and the role and permission for that operation. Never trust a client-supplied business ID, role, buyer ID, or total.
-- For buyer operations, authenticate the buyer and authorize each order read or cancellation against that buyer's ownership. A buyer does not need seller membership to read their own order.
-- For platform review operations, require an explicit platform reviewer permission. Reviewer access is limited to the review and seller-status functions granted by that permission; it does not grant seller membership or private seller-data access.
-- Check that every child resource (product, listing, order, supplier, purchase, movement, report) belongs to the same business context as its parent.
-- Bind buyer order reads and cancellation to the authenticated buyer, even when an order ID is guessed or enumerated.
-- Scope asynchronous jobs, report exports, notifications, cache keys, search results, logs, and DSS inputs by business and intended audience.
-- Recheck seller activation and listing publication at order creation, not only in cached catalog data.
-- Keep PostgreSQL foreign keys and transaction boundaries as defense in depth, not a replacement for policy checks.
+Laravel Sanctum authenticates the approved web/API clients. The REST API is versioned. Define tenant propagation from authenticated requests to service and RLS context, and explicit context injection for authorized marketplace operations, before implementing endpoints. See [DATABASE.md](DATABASE.md), [API.md](API.md), and [BUSINESS_RULES.md](BUSINESS_RULES.md).
 
-The proposed stock and state diagrams are in [BUSINESS_RULES.md](BUSINESS_RULES.md). The two-store scenario and role matrix are in [SPEC.md](SPEC.md).
+## Background work and DSS
+
+Scheduled forecasts and other tenant work execute with explicit tenant and service identity, scoped queries, and auditable triggers. Forecast inputs and results are separated by tenant, branch, and stock item. Only authorized seller roles may request or view private DSS results. The system explains recommendations and never modifies inventory or submits purchase orders without a human action.
+
+## Review and onboarding
+
+Any platform review action requires explicit reviewer permission and is limited to its assigned scope. Adoption of manual seller-application review and seller-status review workflows remains unresolved. If either workflow is adopted, define its permissions, audit trail, activation effects, and suspension effects on open orders and reservations before implementation. Reviewer permission alone never grants seller membership or access to private tenant data. The approved marketplace behavior remains limited to active tenants and published offers. Preserve open-order history and prohibit implicit migration of an order to another seller.
+
+The product role matrix and buyer journey are in [SPEC.md](SPEC.md). Approved decisions and unresolved design questions are in [DECISIONS.md](DECISIONS.md).

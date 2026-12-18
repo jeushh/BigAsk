@@ -3,14 +3,14 @@
 | Stage | Work | Evidence |
 |---|---|---|
 | Weeks 1–2 | RF-000R, 001, optional 001A | Agreed rules, runnable foundation, and RF-001 CI workflow evidence |
-| Weeks 3–4 | RF-002 through 006 | Two approved sellers, separate accounts and roles |
+| Weeks 3–4 | RF-002 through 006 | Two active tenants with separate accounts, branches, and authorized roles |
 | Weeks 5–6 | RF-007, 008, 010 and 011 | Published offers, receipts, cashier sale and API examples |
-| Weeks 7–8 | RF-012 and 013 | A Flutter order reaches its chosen store |
+| Weeks 7–8 | RF-012 and 013 | Flutter multi-seller checkout creates independent seller orders with atomic initial reservation |
 | Weeks 9–10 | RF-014 and 016 | Explained DSS and isolation evidence |
 | Weeks 11–12 | RF-017 and 018 | Joint rehearsal and defense evidence |
 | As capacity allows | RF-009 and 015 | Supplier workflow, reports and alerts |
 
-Treat numbering as stable identifiers. Follow prerequisites for scheduling. Mendoza can sketch screens and use marked fixtures while Tablan builds the API. Keep RF-009 and RF-015 outside the proposed 65-point milestone. Revisit RF-016 when either lands.
+Treat numbering as stable identifiers. Follow prerequisites for scheduling and the approved decisions and remaining gates in [DECISIONS.md](DECISIONS.md). Mendoza can sketch screens and use marked fixtures while Tablan builds the API. Keep RF-009 and RF-015 outside the proposed 65-point milestone. Revisit RF-016 when either lands. The adviser has not confirmed the point weights.
 
 
 ## Team handoffs

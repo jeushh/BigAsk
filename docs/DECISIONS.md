@@ -1,55 +1,128 @@
 # RiceFlow decision record
 
-This record separates selected product direction from implementation proposals and unresolved behavior. RF-000R aligns the documentation; it does not approve every proposal below for implementation.
+This record distinguishes approved owner decisions from unresolved implementation details and historical requirements. RF-000R aligned the planning baseline. The project owner explicitly approved the eight decision groups below on 18 December 2026. These decisions direct future implementation but do not claim that every rule is implemented.
 
-## Selected by the team
+## Approved by the project owner — 18 December 2026
 
-- Product name: RiceFlow. The repository remains `jeushh/BigAsk`; retain the academic title in the README.
-- Product direction: Option C, integrated private management workspaces plus a shared marketplace for multiple independent Cavite rice traders.
-- Selected stack direction: PHP, PostgreSQL, Tailwind CSS, shadcn/ui, and Flutter/Dart. Supabase is excluded.
-- The seller owns private products, staff, suppliers, stock, counter sales, orders, reports, and DSS data. Buyers can browse public offers across active stores, choose one seller per order, and access their own order history only.
-- The proposed mock milestone is 65 points: access/isolation 10, onboarding/publication 10, inventory 15, counter sales 10, Flutter marketplace/order 10, and per-store DSS 10. The adviser must confirm the weights. RF-009 and RF-015 are outside this proposed milestone.
+### D-01 — Technology stack
 
-## Existing repository state and conflicts recorded before reconciliation
+- Backend: PHP with Laravel. Database: PostgreSQL.
+- Web integration: Inertia.js with React and TypeScript.
+- Web styling and components: Tailwind CSS and shadcn/ui.
+- Mobile application: Flutter and Dart.
+- Authentication: Laravel Sanctum. API: versioned REST.
+- Architecture: multi-tenant modular monolith. Supabase is excluded. Do not introduce microservices without explicit approval.
 
-The previous tracked docs describe one business and one warehouse, NestJS/TypeScript/TypeORM, a React web app, Expo mobile, an admin/staff/customer role model, delivery and pickup, COD/GCash/bank transfer with proof uploads, a multi-stage order status flow, confirmation-time stock deduction, DECIMAL(10,2) money, whole-package quantities, and a weekly four-week DSS. These requirements conflict with or do not specify the newly selected multi-business marketplace and stack. No application implementation or RF-001 package exists in the current checkout. The supplied Phase 0 ZIP is a separate planning snapshot with a static prototype and draft SQL, not a live implementation.
+### D-02 — Multi-tenant architecture and access
 
-The following prior requirements are preserved for review rather than silently discarded: HTTPS, secure password hashing, login rate limiting, supplier and purchase-order workflows, low-stock alerts and inventory ledger, delivery and pickup fulfillment, wholesale approval, payment verification and proof storage, order status history and receipts, reports, ABC classification, price/margin trends, weekly forecast methods, and simulated-data labeling. The historical security requirement also specified JWT with expiry; retaining that historical requirement does not select JWT over another authentication mechanism. Historical inventory alerts fired when stock_on_hand ≤ reorder_point and appeared on the dashboard and as staff/admin notifications. Historical notifications were in-app only, with web polling every 30 seconds, mobile refresh on app open and pull-to-refresh, and push out of v1. Alert audience, notification channels, and cadence for the revised multi-tenant platform remain unresolved.
+- Use one shared PostgreSQL database and schema. Each independent rice business is a tenant, and each tenant may have multiple branches. Users may belong to multiple tenants.
+- Membership, roles, and permissions are tenant-specific. Identify tenant-owned records by `tenant_id`, with tenant-aware foreign keys and database constraints.
+- Enforce access in Laravel Policies and PostgreSQL Row-Level Security (RLS), with cross-tenant isolation tests and audit logs. Application database roles must not bypass RLS.
+- Design must specify safe RLS roles, transaction-local tenant context, connection-pool/reuse behavior, background jobs, and authorized marketplace operations before implementation.
+- Customer accounts are platform-level and separate from tenant memberships. Buyer operations require buyer ownership checks. Public listings expose approved fields only. Administrative and reviewer access requires explicit permission. No implicit cross-tenant access.
 
-## Proposed, not yet approved for implementation
+### D-03 — Inventory management
 
-- Manual platform review of seller applications, with approval, rejection, and suspension. Approval gates seller activation and offer publication.
-- One seller per checkout. A buyer may compare offers from multiple sellers, but mixed-seller orders are rejected.
-- Pickup checkout with payment on pickup as the first marketplace flow.
-- A separate stock hold when a seller confirms an order; physical stock is deducted once at paid collection. Pending orders hold nothing; cancellation releases a hold. This differs from the previous rule that deducted on confirmation and restored stock on cancellation.
-- One inventory location per business for the mock milestone. The prior spec explicitly excluded multiple warehouses; future branch support is not decided.
-- Existing package concepts plus public price per kg; proposed exact quantities in grams and prices in integer centavos per kg. Storage precision and rounding still require approval.
-- A daily DSS based on seven complete local days is proposed in `docs/DSS.md`. The prior weekly four-week forecasting methods, WAPE selection, ABC analysis, procurement inputs, and margin alerts remain documented pending a decision on the RF-014 method and retained analytics.
+- Use perpetual inventory with an auditable stock-movement ledger, transactional stock balances, and separate reservations.
+- Track inventory by tenant, branch, and stock item. Available stock is on-hand stock less reserved stock. Prevent negative balances and overselling.
+- Use atomic transactions, suitable locking, and idempotency. Correct posted transactions through reversals or adjustments.
+- Supplier receipts increase physical stock. Reservations do not reduce physical stock. Fulfillment reduces physical and reserved stock. Cancellation releases reservations. Direct sales reduce available physical stock.
+- Transfers and damaged-stock removals must not consume reserved stock.
 
-## Decisions needed before dependent tasks
+### D-04 — Quantity and unit precision
 
-| Needed before | Decision | Current proposal or conflict |
-|---|---|---|
-| RF-001 | PHP framework, web integration, authentication, API shape, and package layout | Laravel, Inertia, React/TypeScript, and Sanctum are proposals. Confirm school constraints, team ownership, and how shadcn/ui fits the chosen integration. |
-| RF-002–006 | Seller application data, reviewer authority, suspension handling, business location model, membership roles, and last-owner protection | Manual review and one mock location are proposals. Decide what happens to open orders and holds when a seller is suspended. |
-| RF-007 | Offer fields, publication rules, buyer-visible availability, retail/wholesale treatment, and whether a web buyer storefront remains in scope | The prior web storefront and approved wholesale tiers remain useful but are not mapped to marketplace publication yet. |
-| RF-007–008 | Exact quantity and monetary storage units, price precision, conversions, and rounding | Phase 0 sketch uses grams and centavos; the prior spec uses DECIMAL(10,2) and whole packages. Choose one canonical representation and API format before schema work. |
-| RF-008, RF-010, RF-013 | Stock lifecycle and concurrency model | Choose confirmation-time deduction or confirmation-time hold with collection-time deduction. Define counter sales, release, expiry/no-show, retry identity, and ledger effects consistently. |
-| RF-011–013 | Checkout and fulfillment contract, cancellation cutoff, status names, pickup scheduling, and payment treatment | One seller and pay on pickup are proposals. Reconcile delivery, fees, online methods, proof uploads, and the earlier status transitions before implementation. |
-| RF-009, RF-014 | Purchasing and DSS inputs | Decide which inbound purchase quantities count, what history is eligible, whether DSS uses daily or weekly periods, horizon, low-history handling, and which prior ABC/margin functions remain. |
-| RF-015 | Reports, alerts, and privacy | Keep seller reports private. Decide retained report set, schedule, export policy, and notification channels. |
-| RF-017–018 | Pilot sites, participants, consent, AI-use constraints, evidence retention, and adviser scoring | No client, participant count, field result, or scoring approval is assumed. |
+- Canonical stored quantity is integer grams in PostgreSQL `BIGINT`, with one gram as minimum supported precision. Reject unsupported sub-gram values without silent rounding.
+- Display kilograms and configurable packaging units. Support retail and wholesale transactions, seller-defined package weights and minimum selling quantities, whole package counts for package sales, and fractional kilograms for weight sales.
+- Transaction quantities are positive and stock balances are nonnegative. Preserve the historical package weight and accepted selling terms on transactions.
+- A price or package-weight change creates an updated offer version and requires stale-offer reconfirmation. Retail and wholesale offers may draw from the same stock item.
 
-When a decision is made, record its approver/date and update all affected docs and task acceptance examples together. Do not combine incompatible stock or status models in one implementation.
+### D-05 — Financial calculations
 
-## Previous order and money contract retained for reconciliation
+- Initial currency is Philippine Peso. Finalized monetary amounts use integer centavos in PostgreSQL `BIGINT`. Intermediate calculations use exact decimal arithmetic, never binary floating point.
+- Apply round-half-up at explicitly defined transaction boundaries. Order subtotals sum rounded line totals.
+- Use moving weighted average inventory costing. Retain adequate internal costing precision and reconcile rounding residuals.
+- Preserve historical snapshots of price, discount, packaging, and recognized cost of goods sold (COGS). Recognize sales on fulfillment or a completed walk-in sale. Track payments independently from revenue recognition.
+- Posted financial transactions are corrected by auditable reversals or adjustments. Calculations are authoritative on the server, and tenant financial records are independent. Physical stock rotation may use FIFO independently of financial costing.
+- Tax treatment, statutory accounting, and official invoicing compliance are separate, unresolved decisions.
 
-The earlier single-business spec defined stored statuses `awaiting_stock`, `pending`, `confirmed`, `preparing`, `ready_for_pickup`, `out_for_delivery`, `completed`, and `cancelled` (`placed` was an event). It allowed placement into `pending` or `awaiting_stock`, rechecked awaiting-stock orders after purchase receipt, deducted stock on staff confirmation, blocked non-COD preparation until payment verification, allowed cancellation under stage-specific rules, and wrote every transition to history. The proposal in the Phase 0 snapshot instead uses pending → confirmed → fulfilled, with declined or canceled terminal outcomes and no awaiting-stock, preparing, delivery, or payment-verification state. Select a single state model before RF-013.
+### D-06 — Orders, reservations, and cancellation
 
-The previous checkout allowed delivery or pickup, a configurable flat delivery fee (default zero), and COD, GCash, or bank transfer. GCash/bank transfer required reference number plus JPG/PNG/WebP proof up to 5 MB, served through an authenticated endpoint. The marketplace proposal is pickup with payment at collection. Decide whether to keep any delivery, web storefront, online payment, proof upload, notification, invoice, and receipt workflows before removing or implementing them.
+- Shopping carts do not reserve stock. A valid submitted order immediately reserves stock. Reject insufficient available inventory.
+- Approved lifecycle names are Pending, Confirmed, Preparing, Ready for Fulfillment, Completed, and Cancelled. Rejection and expiration outcomes are supported. The detailed transition graph and actor permissions remain to be approved.
+- Pending-order reservation expiry is configurable and initially 24 hours. Confirmed orders remain reserved until fulfillment or authorized cancellation.
+- Buyers may cancel pending orders. Cancellation after confirmation requires authorized seller approval. Completed orders use return or reversal workflows.
+- Expiration and confirmation must be concurrency-safe. Prevent duplicate orders, reservations, and stock deductions. Preserve stale-price and package reconfirmation.
+- Multi-seller checkout creates independent seller orders. Initial reservation across these orders is all-or-nothing. Seller orders have independent fulfillment, payment, and cancellation lifecycles.
+- Preserve scheduled pickup and future reservation requirements.
 
-The previous price tiers showed wholesale prices only for retailer customers approved by an administrator; everyone else saw retail prices. The shared marketplace proposal shows public per-kg offers and does not yet specify whether wholesale pricing is private, public, or removed. Decide before RF-007.
+### D-07 — Payment and procurement
 
-The previous spec stored money as `DECIMAL(10,2)`, quantities as whole packages, and order item prices as PHP values. The draft marketplace API and SQL use integer centavos per kg and integer grams. This affects schema, API contracts, comparisons, line totals, and rounding and must be settled before RF-008 or RF-011.
+Initial customer payment scope:
 
-The previous weekly DSS defined in `docs/SPEC.md` is preserved in `docs/DSS.md` alongside the separate daily proposal. Do not claim that weekly rules are superseded until the team approves the RF-014 method.
+- Cash on Delivery and Cash on Pickup.
+- Manual GCash, Maya, and bank-transfer verification.
+- Refund tracking. Payments go directly to independent sellers; RiceFlow does not hold or pool customer funds.
+- Payment proofs are private. Authorized personnel verify actual receipt of funds.
+- Order, payment, and fulfillment statuses are separate. Prevent duplicate payment records and retain auditable payment/refund history.
+
+Deferred customer payment features:
+
+- Partial customer payments, automated payment gateways, credit-card integration, and a platform-managed digital wallet.
+
+Procurement scope:
+
+- Supplier management, formal purchase orders with authorized approval, partial supplier deliveries, and inventory updates only on verified stock receipt.
+- Update moving weighted average cost on receipt. Support accounts payable, partial supplier payments, and separately tracked supplier advances.
+- Calculate payables from receipts subject to documented accounting boundaries. Prevent duplicate receipts and supplier payments. Supplier-payment status is independent of procurement and inventory-receipt status.
+- Customer refunds and physical stock returns are separate operations.
+
+### D-08 — Decision Support System
+
+- Use statistical demand forecasting and rule-based recommendations. Approved candidates are Simple Moving Average, Weighted Moving Average, and Simple Exponential Smoothing (SES). Test SES alpha values 0.1 through 0.9 in increments of 0.1.
+- Select a model automatically using comparable historical mean absolute error (MAE) with time-ordered validation and no future-data leakage. Provide daily and weekly forecasts.
+- Actual fulfilled sales are the primary replenishment demand history. Preserve historical weekly order-demand reporting as a separate metric.
+- Forecast independently by tenant, branch, and stock item. Distinguish zero demand, missing data, and stockout periods. Require sufficient history for model selection. Label simulated-data and insufficient-data forecasts clearly.
+- Allow scheduled and authorized on-demand forecast generation. Preserve forecast history, model parameters, and accuracy measurements.
+- Base reorder points on forecast demand, lead time, and safety stock. Account for reservation timing and eligible incoming deliveries without counting demand twice.
+- Provide low-stock alerts, stockout risk, overstock detection, and suggested purchase quantities. Slow-moving inventory means positive stock with no sales during the previous 30 days.
+- Recommendations must be explainable and must not create purchase orders or modify inventory without a human action.
+- External AI services, advanced machine learning, ARIMA, and seasonal models are deferred.
+
+## Reconciled historical requirements and conflicts
+
+The earlier single-business specification and Phase 0 drafts are historical sources, not current authority where they conflict with D-01 through D-08. Preserve their traceability and requirements that remain in scope. Do not silently remove mandatory procurement, payment, reporting, delivery/pickup, wholesale, security, or forecasting requirements. Resolve any item not covered by the approved decisions at its dependent task.
+
+- Earlier stack material named NestJS/TypeScript/TypeORM, React, and Expo. D-01 selects Laravel, Inertia, React/TypeScript, and Flutter/Dart. The prior requirement for HTTPS, secure password hashing, and login rate limiting remains.
+- Earlier inventory behavior deducted physical stock at order confirmation, used whole-package quantities, and had no separate submitted-order reservation. D-03 and D-06 replace the conflicting stock timing and quantity direction. Historical signed movement semantics remain useful: positive receipt/restoration, negative sale/deduction, reasoned adjustments of either sign.
+- Earlier money used `DECIMAL(10,2)` and order-line prices; D-04 and D-05 select grams and integer centavos for finalized storage. Their API representation, intermediate formulas, and rounding boundaries still need precise contracts.
+- The previous order states included `awaiting_stock`, `pending`, `confirmed`, `preparing`, `ready_for_pickup`, `out_for_delivery`, `completed`, and `cancelled`, with `placed` as an event. D-06 approves the new lifecycle labels and submitted-order reservation. Preserve delivery and awaiting-stock behavior as historical requirements for explicit mapping. Determine transitions, rejection/expiry representation, delivery status mapping, and permissions before RF-013.
+- The prior checkout included delivery or pickup, a configurable delivery fee, COD, GCash, and bank transfer with private proof uploads. D-07 defines current payment methods and private proof handling. Delivery fees, proof retention/access details, receipt/invoice behavior, notification scope, and mapping of legacy workflows need decisions before affected implementation. Keep scheduled pickup in scope.
+- Prior price tiers showed wholesale prices only for administrator-approved retailers. D-04 confirms retail and wholesale transactions but does not settle marketplace visibility, buyer eligibility, approval authority, or wholesale offer display. Resolve those before RF-007.
+- Prior weekly DSS requirements used eight weeks of order demand, four-week forecasts, Holt's trend, WAPE, reorder calculations, ABC analytics, and margin alerts. D-08 selects SMA, WMA, and SES with MAE model selection and separates fulfilled-sales replenishment demand from weekly order-demand reporting. Preserve historical measures and analytics pending a detailed RF-014/RF-015 mapping. Do not merge their measures or data populations.
+- The former prototype's one-seller checkout and confirmation-time hold were proposals. D-06 now approves independent seller orders and all-or-nothing initial reservation across a multi-seller checkout. Define transaction scope and recovery semantics for this atomic operation before implementation.
+- `docs/ISSUES.md` is preserved as the historical task sheet. Its RF-000R prompt, two-store test, and RF-013 acceptance text still require one-seller checkout, mixed-cart rejection, and no reservation while an order is pending. These statements conflict with D-06 and are not current implementation acceptance criteria. Update the task sheet only under a separately authorized task; until then, follow D-06 and this reconciled documentation.
+
+## Existing implementation observations
+
+These are limited observations from files inspected for this documentation task, not a full code review or test result. Do not treat existing implementation behavior as an exception to D-01 through D-08.
+
+- `backend/database/migrations/2026_12_16_000001_create_riceflow_tables.php` stores gram and centavo integers and physical/reserved balances, but uses `business_id`, has no branch records or RLS policies, and defines owner/staff/customer roles. Tenant identifiers, branch support, reviewer/buyer separation, tenant-specific permissions, RLS roles/policies, and context handling still need reconciliation before relying on this schema.
+- `backend/app/Services/InventoryService.php` and `backend/app/Http/Controllers/InventoryController.php` implement receipt and whole-sack direct sale paths. The inspected routes do not show order submission, multi-seller checkout, reservation-on-submission, fulfillment, cancellation, transfers, or damaged-stock workflows. Existing inventory code is partial relative to D-03, D-04, and D-06.
+- `backend/app/Services/RestockingBaseline.php` implements a seven-day heuristic with supplied safety and confirmed-demand inputs. The inspected service does not implement the approved SMA/WMA/SES candidate selection or time-ordered MAE validation, daily-and-weekly forecast history, or the full D-08 requirement set.
+- The repository has Laravel, Flutter, migration, and CI files, so the former planning-only baseline no longer describes this checkout. File presence alone does not establish RF-001 completion. The documentation task did not run application tests or builds.
+
+## Remaining decisions and technical details
+
+| Needed before | Open detail |
+|---|---|
+| RF-001 / RF-002 | Exact safe RLS policy definitions; non-bypass application and migration roles; tenant-context propagation and cleanup for pooled/reused connections; branch hierarchy and composite constraints. |
+| RF-004–006 | Reviewer permission assignment; seller suspension effects on open orders, reservations, payments, and branches; membership role/permission catalog and last-owner protection. |
+| RF-007 | Public marketplace fields and coarse availability; wholesale eligibility and visibility; seller package/minimum-quantity configuration and offer version contract. |
+| RF-008–010 | Stock-balance and ledger schema; reservation representation; transaction/idempotency boundaries; transfer and damaged-stock workflow; exact WMA costing precision and residual reconciliation. |
+| RF-011–013 | Exact transaction rounding boundaries for price conversion, discounts, tax if later approved, and line totals; order transition graph and permissions; expiration scheduling/races; all-or-nothing multi-seller reservation and compensation/retry behavior; delivery mapping; cancellation authorization; returns and reversals; payment verification and proof access/retention. Also decide the maximum advance-booking period, how scheduled pickup times relate to the configurable 24-hour default pending-reservation expiry, seller confirmation deadlines, and how future reservations are created, held, changed, and released. Define how scheduled/future orders enter DSS demand and reservation-coverage calculations without double-counting demand or reserved stock. Preserve immediate reservation on valid order submission and the 24-hour default while resolving these details. |
+| RF-009 | Purchase-order approval and receipt boundaries; payable recognition and supplier advance accounting; eligibility/timing of expected deliveries as DSS supply. |
+| RF-014 | Daily and weekly horizons/windows; sufficient sample sizes; missing, zero, closed, stockout and reversal handling; comparable validation windows; deterministic model tie-breaking; safety-stock and reorder-point formulas; exact replenishment quantity formula and package rounding; overlap rules for reservations and incoming delivery; retained ABC/margin analytics. |
+| RF-015 | Alert thresholds, audiences, cadence, delivery channels, exports, and retained historical dashboards. |
+| RF-017–018 | Pilot participants, consent, evidence retention, and adviser-confirmed scoring weights. |
+
+No application behavior, schema, or endpoint is considered implemented merely because it appears in this decision record. Follow the RF dependencies in [ISSUES.md](ISSUES.md), and record further owner decisions here before implementing dependent behavior.

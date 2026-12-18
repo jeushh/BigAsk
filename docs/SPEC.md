@@ -2,24 +2,25 @@
 
 Planning revision · 18 December 2026 · Option C · BSIT capstone
 
-RiceFlow supports independent rice traders through private seller workspaces and a shared buyer marketplace. Each seller controls its own business records. Buyers may compare published offers across approved stores, select a seller, and track their own orders. This document records the selected product direction, preserves useful prior requirements, and marks unapproved implementation behavior as a proposal.
+RiceFlow supports independent rice traders through private seller workspaces and a shared buyer marketplace. Each seller controls its own tenant and branch records. Buyers may compare published offers across active stores, submit a multi-seller cart that creates independent seller orders, and track only their own orders. This document records the owner-approved direction, preserves historical requirements, and marks remaining implementation details for decision.
 
 ## 1. Scope and assumptions
 
 ### Selected product scope
 
 - Private web workspace for each seller's staff, products, suppliers, inventory, counter sales, orders, reports, and DSS.
-- Shared marketplace for buyers to compare active stores' published offers, choose a seller, place an order, and view their own order history.
-- Flutter/Dart buyer application using the platform API.
-- One logical inventory ledger per seller. One physical location is proposed for the mock; multi-location support is not decided. Historical single-business stock movements used signed quantities: receipts and order-cancellation restorations were positive; sales were negative; adjustments could have either sign with a reason. Positive transaction inputs and signed ledger movements are distinct. The revised stock model remains unresolved.
+- Shared marketplace for buyers to compare active stores' published offers and check out across multiple sellers. Create an independent order for each seller, reserve all initial stock atomically across the checkout, and let buyers view their own order history.
+- Flutter/Dart buyer application using a versioned REST API.
+- Shared PostgreSQL database and schema with business tenants and multiple branches. Inventory is a perpetual, auditable ledger with transactional balances and separate reservations, tracked per tenant, branch, and stock item. Historical signed movement semantics remain useful: positive receipts/restorations, negative sales/deductions, reasoned adjustments of either sign. Positive transaction inputs and signed ledger movements are distinct.
+- Canonical quantities are integer grams in PostgreSQL `BIGINT`. Final monetary values are integer centavos in PostgreSQL `BIGINT`; intermediate financial calculations use exact decimal arithmetic.
 - DSS recommendations are seller-specific and require a human decision before changing operational data.
 
 ### Planning assumptions
 
 - Use synthetic data until authorized field data is available. Clearly identify simulated data in every screen, test, and thesis artifact.
-- Currency is PHP and business dates use Asia/Manila. Timestamp storage format needs to be finalized with the implementation stack.
-- Offers should be comparable by variety, known grade, price per kg, pack size, store, municipality, and availability. Price-per-kg comparison must use an exact, approved conversion/rounding rule.
-- Manual seller review, one seller per checkout, pay on pickup, and confirmation-time stock holds are proposals pending the decisions in `DECISIONS.md`.
+- Initial currency is Philippine Peso and business dates use Asia/Manila. Timestamp/database representation and time-zone handling remain implementation details.
+- Offers should be comparable by variety, known grade, price per kg, package size, store, municipality, and coarse availability. Use exact decimal arithmetic and the approved half-up rounding rule, while specifying exact conversion and transaction boundaries before implementation.
+- Review workflow details, public wholesale visibility, delivery mapping, payment-proof retention, and final seller activation policy remain subject to the open decisions in `DECISIONS.md`.
 
 ## 2. Actors and role matrix
 
@@ -31,39 +32,42 @@ RiceFlow supports independent rice traders through private seller workspaces and
 | Cashier | Make counter sales and handle the assigned business's pickup workflow if authorized. | Membership changes, private supplier costs unless granted, other businesses' ledgers, and unrelated orders. |
 | Buyer | Browse public listings across active stores and read or cancel eligible orders they own. | Exact stock balances, costs, unpublished product data, staff actions, and another buyer's orders. |
 
-These roles are a planning matrix. Membership roles, permission granularity, and platform-review authority require confirmation before RF-002 through RF-006.
+Roles and permissions are tenant-specific except platform reviewer permissions. The complete role/permission catalog and reviewer permission administration remain to be specified before RF-002 through RF-006.
 
 ## 3. Tenant boundaries and public data
 
-A business is an independent trader and the tenant boundary for private operational data. Every private seller operation requires an authenticated user with active membership in that business and the appropriate role and permission. Buyer operations use separate authentication and ownership checks; buyers do not need seller membership to read their own orders. Platform review operations require explicit reviewer permission and remain limited to that scope. A client-supplied business identifier is context only; it never proves access. Switching active business must clear old page state and isolate API caches, notifications, background jobs, and exports.
+A business is an independent trader and tenant boundary for private operational data, with one or more branches. Every private seller operation requires authenticated identity, active tenant membership, and the operation's role and permission. Enforce tenant scope through Laravel Policies and PostgreSQL RLS. Application database roles cannot bypass RLS. Exact policies, safe roles, transaction-local tenant context, pooled-connection reuse, and background-job context need a design before implementation. Buyer operations use separate ownership checks; buyers do not need seller membership to read their own orders. Platform review requires explicit permission and is limited to the assigned review scope. A client-supplied tenant identifier is context only and never grants access. Switching tenant clears old state and isolates API caches, notifications, background jobs, and exports.
 
-The shared marketplace is a deliberately limited public surface. It returns only fields approved for publication, such as store name/municipality, variety, grade when known, price per kg, pack size, listing state, and a coarse availability indicator. It never returns exact private stock balances, purchase costs, supplier details, staff notes, sales, or DSS results. Only active sellers and published offers are selectable for a new order. Old orders remain visible to their buyer and selected seller under the final access policy.
+The shared marketplace is a deliberately limited public surface. It returns only fields approved for publication, such as store name/municipality, variety, grade when known, price per kg, package size, listing state, and coarse availability. It never returns exact private stock balances, purchase costs, supplier details, staff notes, payments, sales, or DSS results. Only active sellers and published offers are selectable for a new order. Old orders remain visible to their buyer and selected seller under their respective ownership and tenant policies.
 
 ### Architecture and access flow
 
 ```mermaid
 flowchart TD
-  Staff["Seller staff"] --> Membership{"Active membership and permission?"}
+  Staff["Seller staff"] --> Membership{"Active tenant membership and permission?"}
   Membership -->|Allowed| Private["Business-scoped services"]
   Membership -->|Denied| Deny["Deny request"]
-  Private --> Store[("PostgreSQL business records")]
+  Private --> RLS{"PostgreSQL RLS with transaction-local tenant context"}
+  RLS --> Store[("Shared PostgreSQL schema")]
+  RLS -->|Missing or invalid context| Deny
   Buyer["Flutter buyer"] --> Public["Published offer query"]
   Buyer --> Own{"Buyer owns order?"}
   Own -->|Yes| Order["Personal order view"]
   Own -->|No| Deny
-  Public --> Select{"Active seller and listing?"}
-  Select -->|Yes| Checkout["Validate selected seller and price"]
+  Public --> Select{"Active seller and published listing?"}
+  Select -->|Yes| Checkout["Validate each seller's offers and price terms"]
   Select -->|No| Deny
   Checkout --> Private
-  Reviewer["Platform reviewer"] --> Review["Application and seller status only"]
-  Review --> Store
+  Reviewer["Platform reviewer"] --> Review{"Explicit reviewer permission?"}
+  Review -->|Allowed, assigned scope only| Store
+  Review -->|Denied| Deny
 ```
 
 A platform role does not grant access to seller workspaces. Business authorization must also cover direct API calls, nested resource references, scheduled tasks, cache keys, exports, and asynchronous work.
 
 ## 4. Seller onboarding and publication
 
-The following sequence is a proposal for RF-004 and RF-005, not an already approved policy.
+The exact registration and activation workflow, including whether applications require manual review, remains open. Any review operation requires explicit reviewer permission and must not expose seller-private data. The following sequence is illustrative only.
 
 ```mermaid
 flowchart TD
@@ -77,44 +81,50 @@ flowchart TD
   Check -->|Yes| Order["Allow buyer to select seller"]
 ```
 
-Approval must be auditable and safe to retry. A seller cannot approve itself or directly grant itself platform privileges. Suspension behavior for open orders and held stock remains unresolved.
+Any activation or review decision must be auditable and safe to retry. A seller cannot grant itself platform privileges. Suspension behavior for open orders, reservations, and payments remains unresolved.
 
 ## 5. Buyer journey and order ownership
 
-Proposed first marketplace journey:
+Approved marketplace journey:
 
 1. Buyer searches by rice variety and municipality and compares published offers using common units.
-2. Buyer selects one seller. The seller remains visible through product detail, cart, review, and order tracking.
-3. The cart contains offers from one seller only. Adding an offer from another seller requires a clear keep-or-replace choice. The server rejects mixed-seller orders even if the client is bypassed.
-4. At checkout, the server validates listing ownership, seller/listing state, quantity, current terms, and buyer identity. In the proposed pickup contract, `price_version` changes whenever listing price or pack weight changes; stale accepted terms require buyer reconfirmation. The server recomputes totals and, after successful version validation, stores immutable price and pack-size snapshots.
+2. Buyers may compare and place orders with multiple sellers in one checkout. The checkout produces a separate seller order for each selected seller, with independent later fulfillment, payment, and cancellation lifecycles.
+3. The server rejects unavailable or invalid offers and reserves each seller order's stock at successful submission. Initial reservation across all seller orders is all-or-nothing. Shopping carts themselves reserve nothing.
+4. At checkout, the server validates listing ownership, seller/listing state, quantity, current terms, and buyer identity. `price_version` changes whenever price or package weight changes; stale accepted terms require buyer reconfirmation. The server recomputes totals and stores immutable price, discount, packaging, and accepted-term snapshots.
 5. The seller sees only its own incoming order. The buyer can view only their own orders across stores. A buyer cannot infer another buyer's identity or history.
-6. Fulfillment and payment follow the state model chosen before RF-013. Pay-on-pickup is the current proposal; the previous delivery and online payment flows remain a conflict to resolve.
+6. Approved lifecycle labels are Pending, Confirmed, Preparing, Ready for Fulfillment, Completed, and Cancelled, with rejection and expiration outcomes. Exact transitions and actor permissions remain to be defined before RF-013. Pending reservations expire after a configurable period, initially 24 hours. Confirmed orders remain reserved until fulfillment or authorized seller cancellation. Buyers may cancel pending orders; after confirmation, seller authorization is required. Completed orders use return or reversal workflows.
+7. Initial customer payments include COD, Cash on Pickup, and manual GCash, Maya, or bank-transfer verification. Payments go directly to sellers. RiceFlow does not hold customer funds. Order, payment, and fulfillment statuses are separate. See [DECISIONS.md](DECISIONS.md) for deferred payment features and procurement scope.
 
-### Proposed hold and stock flow
+### Approved reservation and stock flow
 
-Confirmation-time hold is proposed and has not replaced the previous confirmation-time deduction rule yet.
+Reservations begin on successful order submission, not at confirmation. Physical stock remains unchanged until fulfillment.
 
 ```mermaid
 flowchart TD
-  Pending["Pending order: no hold"] --> Confirm{"Seller confirms and stock is available?"}
-  Confirm -->|No| Decline["Decline with no stock effect"]
-  Confirm -->|Yes| Hold["Create one hold transactionally"]
-  Hold --> Outcome{"Terminal outcome"}
-  Outcome -->|Cancel| Release["Release hold once"]
-  Outcome -->|Paid collection| Collect["Deduct physical stock and release hold once"]
+  Cart["Shopping cart: no reservation"] --> Submit{"Valid order and stock available?"}
+  Submit -->|No| Reject["Reject without stock effect"]
+  Submit -->|Yes| Pending["Reserve at submission; Pending"]
+  Pending --> Confirm["Confirmed"]
+  Confirm --> Preparing["Preparing"]
+  Preparing --> Ready["Ready for Fulfillment"]
+  Pending -->|Cancel or expire| Release["Release reservation"]
+  Confirm -->|Authorized cancellation| Release
+  Preparing -->|Authorized cancellation| Release
+  Ready -->|Authorized cancellation| Release
+  Ready -->|Fulfill| Collect["Reduce physical and reserved stock"]
   Collect --> Sale["Write one completed sale"]
 ```
 
-Counter sales consume only available stock and cannot consume held quantity. A retry must not duplicate a hold, sale, receipt, or money effect. Define expiry, missed pickup, returns, partial collection, and cancellation cutoffs before implementing the complete order flow.
+Counter sales consume only available stock and cannot consume reserved quantity. A retry must not duplicate an order, reservation, sale, payment, receipt, refund, or money effect. Confirmation and expiration races must be safe. The transition graph, rejection/expiration representation, delivery mapping, partial fulfillment, and cancellation permissions need precise design before order implementation.
 
 ## 6. Two-store acceptance scenario
 
-This synthetic walkthrough is an acceptance target for the proposed hold model. Jasmine is ₱62/kg at store A and ₱65/kg at store B. Both use equivalent pack details. A begins with 250 kg and B with 150 kg. The buyer orders 50 kg from A for ₱3,100. Store B's inventory and sales remain private and unaffected.
+This synthetic walkthrough is an acceptance target for the approved reservation model. Jasmine is ₱62/kg at store A and ₱65/kg at store B. Both use equivalent pack details. A begins with 250 kg and B with 150 kg. The buyer orders 50 kg from A for ₱3,100. Store B's inventory and sales remain private and unaffected.
 
 | Event | A on hand | A held | A available | A sales |
 |---|---:|---:|---:|---:|
 | Opening stock | 250 kg | 0 kg | 250 kg | ₱0 |
-| Submit 50 kg order | 250 kg | 0 kg | 250 kg | ₱0 |
+| Submit valid 50 kg order | 250 kg | 50 kg | 200 kg | ₱0 |
 | Confirm order | 250 kg | 50 kg | 200 kg | ₱0 |
 | Sell 12 kg at counter for ₱744 | 238 kg | 50 kg | 188 kg | ₱744 |
 | Paid collection of 50 kg order | 188 kg | 0 kg | 188 kg | ₱3,844 |
@@ -124,34 +134,32 @@ In a fresh run, cancel after the 12 kg counter sale instead of collecting. A end
 
 ## 7. Functional requirements retained for planning
 
-Historical inventory semantics: transaction input quantities (including order and purchase-order lines) were positive magnitudes; `stock_movements.qty` was signed, with positive receipt/restoration, negative sale, and either-sign reasoned adjustment. The prior balance was the sum of signed movements and could not fall below zero. These historical semantics are retained for reconciliation and do not select the revised stock model, storage unit, or transaction precision.
-
-These requirements remain in the scope unless a recorded decision changes them. Details marked as conflicts must be reconciled before dependent implementation.
+Historical inventory semantics: transaction inputs are positive magnitudes; ledger movement quantities are signed, with positive receipt/restoration, negative sale/deduction, and either-sign reasoned adjustment. The approved model below uses grams, separate reservations, and transactional balances.
 
 - Identity: sign-in, sign-out/revocation, buyer identity, business memberships, server-side authorization, and platform review. Never let a client grant itself a role.
 - Products and listings: seller-private product records, safe deactivation, independently published offer records, price and pack snapshots, and no leakage of private fields.
-- Inventory: a ledger for receipts, counter sales, holds/releases if approved, and reasoned adjustments. Stock-changing transaction quantities must be positive. The current proposal uses whole-gram input, but this is not an approved universal precision. Physical and reserved balances are nonnegative, and reserved cannot exceed physical when holds are used. Changes must be atomic and auditable. Canonical units and transaction precision remain open decisions.
-- Procurement: seller-owned suppliers and purchase orders, receipt posting through the inventory service, and duplicate receipt protection. The historical specification also required each purchase order to track `payment_status` as unpaid or paid to monitor payables. Retain that as a historical requirement pending RF-009 reconciliation; it is not approval of the revised payment workflow.
+- Inventory: perpetual auditable ledger, transactional balances, and separate reservations by tenant, branch, and stock item. Store integer grams in `BIGINT`, with one-gram precision. Reservations do not reduce physical stock. Fulfillment reduces physical and reserved balances; cancellation releases reservations. Transfers and damaged-stock removals cannot consume reserved stock. Prevent negative balances and overselling, and make changes atomic, idempotent, and auditable.
+- Procurement: seller-owned suppliers and formally approved purchase orders, partial supplier deliveries, verified receipt posting through the inventory service, duplicate receipt protection, weighted-average cost updates, accounts payable, partial supplier payments, and separately tracked advances. Keep supplier payment separate from procurement/receipt status. Preserve historical payable requirements while mapping them to the receipt-based calculation boundary approved for RF-009.
 - Counter sales: cashier workflow, server-calculated totals, immutable line snapshots, stock safety, one receipt per operation, and retry protection.
-- Marketplace orders: buyer-owned history, selected seller, listing and price validation, recorded status transitions, and cancellation rules chosen before RF-013.
+- Marketplace orders: buyer-owned history, independent seller orders, all-or-nothing initial reservation across a multi-seller checkout, listing and version validation, exact server-side totals, and recorded status transitions. Use approved lifecycle names and cancellation/expiry rules, while resolving exact transitions and permissions before RF-013.
 - Reports and alerts: private per-business sales, stock, and purchasing views. Exports and background jobs enforce the same tenant boundary.
-- DSS: per-business data only, explainable inputs and units, simulated-data labeling, missing-history behavior, and explicit human acceptance of changes.
-- Historical requirements pending reconciliation (not optional in the prior specification and not approved for the revised contract): retail/wholesale tiers; web customer storefront; delivery addresses and fees; COD, GCash and bank transfer; payment proof uploads; notifications and printable receipts; dashboard metrics; ABC analysis; slow-moving flags; purchase-cost/margin alerts; and four-week weekly forecasting. Decide what is retained, replaced, or deferred before its dependent implementation task.
+- DSS: private per tenant, branch, and stock item. Replenishment demand uses actual fulfilled sales. Candidate methods are SMA, WMA, and SES with alpha 0.1–0.9 by 0.1. Select by comparable time-ordered MAE without future-data leakage. Support daily and weekly forecasts, explainable advice, simulated/insufficient-data labels, and human action before changes. Preserve weekly order-demand reporting separately.
+- Preserved historical requirements with implementation mapping still needed: retail/wholesale tiers and eligibility; web customer storefront needs relative to the Flutter marketplace; delivery addresses and fees; payment evidence and retention; notifications and printable receipts; dashboard metrics; ABC and margin analysis. D-07 now defines initial customer payment scope, private proofs and refund tracking, with partial payments/gateways/cards/wallet deferred. D-08 defines slow moving as positive stock with no sales in the previous 30 days. See [DECISIONS.md](DECISIONS.md) for remaining task gates.
 
 ## 8. Data and security constraints
 
-The approved storage representation and transaction precision for weights, quantities, prices, conversions, and rounding are unresolved. The current proposal uses positive whole-gram transaction input; that is not a universal requirement or approval of grams as the canonical database unit. Until storage and pricing are selected, examples must identify their proposed units and implementations must not mix decimal floating point with integer minor units. Store order and sale price/weight snapshots so later listing edits do not change history.
+Store quantities as integer grams and finalized monetary amounts as integer centavos in PostgreSQL `BIGINT`. Use exact decimal arithmetic for intermediate calculations, never binary floating point. Apply round-half-up at defined transaction boundaries. Sum rounded line totals for order subtotals. Exact boundaries, internal costing precision and residual reconciliation remain to be specified. Use moving weighted-average financial costing; physical rotation may follow FIFO. Store accepted price, discount, package, and COGS snapshots so later listing edits do not change history. Reject sub-gram quantities without rounding. Package sales use whole packages; weight sales may use fractional kilograms within the one-gram precision.
 
-Use HTTPS for application and API traffic. Hash passwords with a secure password-hashing algorithm such as Argon2id or bcrypt, and rate-limit login attempts. Collect only necessary personal data. Use synthetic demo accounts and data. Protect credentials and payment artifacts. Paginate list APIs. Validate input at the API boundary. Authorize every private read and write on the server under the seller, buyer, or reviewer policy for that operation. Never commit secrets, real customer data, or unredacted private records.
+Use HTTPS for application and API traffic. Hash passwords with secure password hashing and rate-limit login attempts. Collect only necessary personal data. Use synthetic demo accounts and data. Protect credentials and private payment proofs. Paginate list APIs. Validate input at the API boundary. Authorize every seller operation through Laravel Policy checks and PostgreSQL RLS using safe non-bypass runtime roles. Define transaction-local tenant context, pooled-connection cleanup/reuse, and background-job context before implementation. Buyer operations require ownership; platform review requires explicit reviewer permission and does not grant seller access. Never commit secrets, real customer data, or unredacted private records.
 
 ## 9. API, database, DSS, and delivery references
 
-- Proposed API resources and examples: [API.md](API.md).
+- Approved API direction and illustrative resources/examples: [API.md](API.md).
 - Tenant and service boundaries: [ARCHITECTURE.md](ARCHITECTURE.md).
 - Schema proposal and tenant-safe relationship guidance: [DATABASE.md](DATABASE.md).
 - Stock and order invariants: [BUSINESS_RULES.md](BUSINESS_RULES.md).
-- Competing DSS methods and proposed calculations: [DSS.md](DSS.md).
+- Approved DSS method families, historical traceability, and open calculation details: [DSS.md](DSS.md).
 - Mock evidence and unconfirmed point weights: [REQUIREMENTS.md](REQUIREMENTS.md).
 - RF tasks and prerequisites: [ISSUES.md](ISSUES.md) and [ROADMAP.md](ROADMAP.md).
 
-No database schema, API endpoint set, order status list, payment contract, or forecast formula is approved for implementation merely by appearing as a proposal in these documents. Record unresolved decisions in `DECISIONS.md` before the dependent task begins.
+The technology and business decisions in [DECISIONS.md](DECISIONS.md) are approved. The exact schema, RLS policies, API endpoint contract, order transition graph, rounding/costing details, and DSS formula settings remain implementation gates. Record further decisions there before dependent tasks begin.

@@ -1,6 +1,6 @@
 # Proposed marketplace API
 
-Planning contract only; no endpoints are implemented or approved yet. Use a versioned API and resolve identity on the server. Apply distinct policies by audience: public reads return only published, allow-listed fields; private seller operations require active business membership, role, and permission; buyer operations require ownership of the order; platform review operations require explicit reviewer permission and do not imply seller access. The example gram and centavo fields are illustrative proposal terms; canonical units, money representation, conversions, and rounding remain unresolved. These paths use the proposed hold and pickup flow. Resolve the framework, transport, and error format before implementation.
+Planning contract only; the examples are not implementation evidence or an approved request/response schema. The approved API is versioned REST under Laravel Sanctum. Apply distinct policies by audience: public reads return only published, allow-listed fields; private seller operations require active tenant membership, role, and permission; buyer operations require ownership of the order; platform review operations require explicit reviewer permission and do not imply seller access. Quantities use integer grams and finalized money uses integer centavos. Intermediate calculations use exact decimal arithmetic, with round-half-up at transaction boundaries still to be specified. These illustrative paths follow approved reservation-on-submission and fulfillment behavior, while endpoint details and error format remain to be designed.
 
 |Method and path|Audience|Behavior|
 |---|---|---|
@@ -9,9 +9,10 @@ Planning contract only; no endpoints are implemented or approved yet. Use a vers
 |GET /stores|Public|List active storefronts with published offers|
 |GET /listings?variety=Jasmine|Public|Compare active offers by store and unit price|
 |GET /stores/{slug}/listings|Public|Read a store’s published offers|
-|POST /orders|Buyer|Validate all lines against one active seller and create a pending order|
+|POST /orders|Buyer|Validate lines, split a multi-seller checkout into independent tenant orders, and atomically reserve all initial stock or none|
 |GET /me/orders and GET /me/orders/{id}|Buyer|Read only orders owned by the authenticated buyer|
 |POST /me/orders/{id}/cancel|Buyer|Cancel only an eligible order owned by the authenticated buyer, under the agreed cutoff|
+|GET /me/payments|Buyer|Read payment status and refund history for the buyer's own orders only|
 
 Scope the following seller paths to /businesses/{businessId}. Enforce active membership, role, and permission for each action.
 
@@ -21,11 +22,15 @@ Scope the following seller paths to /businesses/{businessId}. Enforce active mem
 |PATCH /listings/{id}|Update publication or price|
 |POST /receipts and POST /sales|Receive stock or issue a counter sale|
 |GET /orders|Read orders for this business|
-|POST /orders/{id}/confirm|Reserve available stock|
-|POST /orders/{id}/decline|Decline a pending order|
-|POST /orders/{id}/cancel|Release any confirmed hold|
-|POST /orders/{id}/fulfill|Record payment, collection and one sale|
-|GET /restock|Read owner-only DSS inputs and advice|
+|POST /orders/{id}/confirm|Advance an eligible reserved order; do not create its reservation here|
+|POST /orders/{id}/reject|Record rejection outcome under the approved transition policy|
+|POST /orders/{id}/cancel|Cancel under authorization policy and release its reservation once|
+|POST /orders/{id}/fulfill|Record fulfillment, reduce physical and reserved stock, and recognize one sale|
+|POST /payments/{id}/verify|Authorized personnel verify actual receipt of funds and keep payment separate from order/fulfillment status|
+|POST /payments/{id}/refunds|Record auditable refund without conflating a physical return|
+|POST /purchase-orders|Create an authorized tenant purchase order|
+|POST /purchase-orders/{id}/receipts|Post verified full or partial supplier receipt exactly once|
+|GET /restock|Read authorized tenant/branch DSS inputs and advice|
 
 ## Comparison response
 
@@ -36,13 +41,15 @@ Scope the following seller paths to /businesses/{businessId}. Enforce active mem
 ]}
 ```
 
-## Pickup request
+## Illustrative pickup request for one seller order
+
+This example shows one seller order, or one seller's portion of a multi-seller checkout. A checkout may include multiple sellers and produces independent seller orders with all-or-nothing initial stock reservation. The example does not prescribe the final cart request schema.
 
 ```json
 {"store":"store-a","lines":[{"listing_id":71,"quantity_g":50000,"price_version":3}],"pickup_at":"2027-01-08T14:00:00+08:00"}
 ```
 
-`price_version` is the accepted listing-terms version and changes whenever the listing price or pack weight changes. Before creating the order, the server validates the submitted version against the current listing. A stale version returns HTTP 409 with the updated terms and requires buyer reconfirmation. After successful validation, snapshot the accepted price and pack weight.
+`price_version` is the accepted listing-terms version and changes whenever price or package weight changes. Before creating the order, the server validates submitted versions against current terms. A stale version returns HTTP 409 with updated terms and requires buyer reconfirmation. After validation, snapshot accepted price, discounts, package weight, and other selling terms. The buyer submits independent terms for every seller order produced from the cart.
 
 ## Created order
 
@@ -50,7 +57,7 @@ Scope the following seller paths to /businesses/{businessId}. Enforce active mem
 {"id":301,"store":"store-a","status":"pending","total_centavos":310000,"currency":"PHP"}
 ```
 
-Stock transaction request quantities are positive magnitudes; they are not signed ledger movements. Ledger movements use a signed quantity to show direction: receipts/restorations increase physical stock, sales/deductions decrease it, and adjustments may have either sign with a reason. The proposed whole-gram input is not an approved universal precision requirement. Physical and reserved balances remain nonnegative; where holds apply, reserved stock cannot exceed physical stock. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, stale accepted terms or state conflicts and 422 for invalid quantities or mixed stores. Example stale-terms response follows.
+Stock transaction request quantities are positive integer-gram magnitudes; they are distinct from signed ledger movements. Receipts increase physical stock, sales and fulfillment decrease it, and reasoned adjustments may have either sign. Reservations change reserved stock only. Physical and reserved balances are nonnegative, with reserved no greater than physical. A multi-seller order submission reserves all seller orders atomically. Return 201 on creation, 401 for login required, 403 for disallowed actions, 404 for unavailable records, 409 for stock, stale accepted terms, idempotency, or state conflicts, and 422 for invalid quantities. Specific error shape and operation scope remain implementation details.
 
 ```json
 {"code":"LISTING_TERMS_CHANGED","action":"review_and_reconfirm","items":[{"listing_id":71,"price_centavos_per_kg":6200,"sack_g":25000,"price_version":4}]}
