@@ -1,234 +1,157 @@
-# Rice Trading Platform: System Specification
+# RiceFlow integrated management and marketplace specification
 
-Draft v1.0 | December 2026 | BSIT capstone project | Handoff document for implementation
+Planning revision · 18 December 2026 · Option C · BSIT capstone
 
-## 1. Purpose and scope
+RiceFlow supports independent rice traders through private seller workspaces and a shared buyer marketplace. Each seller controls its own business records. Buyers may compare published offers across approved stores, select a seller, and track their own orders. This document records the selected product direction, preserves useful prior requirements, and marks unapproved implementation behavior as a proposal.
+
+## 1. Scope and assumptions
 
-Build a web-based integrated management platform for a rice trading business in Cavite, with a decision support system (DSS) and a customer mobile application. Working title: Development of a Web-Based Integrated Management Platform for Rice Trading with DSS and Mobile Application in Cavite.
+### Selected product scope
 
-Modules in v1:
+- Private web workspace for each seller's staff, products, suppliers, inventory, counter sales, orders, reports, and DSS.
+- Shared marketplace for buyers to compare active stores' published offers, choose a seller, place an order, and view their own order history.
+- Flutter/Dart buyer application using the platform API.
+- One logical inventory ledger per seller. One physical location is proposed for the mock; multi-location support is not decided. Historical single-business stock movements used signed quantities: receipts and order-cancellation restorations were positive; sales were negative; adjustments could have either sign with a reason. Positive transaction inputs and signed ledger movements are distinct. The revised stock model remains unresolved.
+- DSS recommendations are seller-specific and require a human decision before changing operational data.
 
-- Inventory management
-- Procurement (suppliers and purchase orders)
-- E-commerce ordering (web and mobile)
-- DSS (demand forecasting, reorder recommendations, product classification, price and margin trends)
-- Customer mobile app
-- Reports and dashboard
+### Planning assumptions
 
-Out of scope for v1: customer credit terms (utang), a real online payment gateway, multiple branches or warehouses, supplier logins, delivery route optimization, machine-learning models, partial receiving of purchase orders.
+- Use synthetic data until authorized field data is available. Clearly identify simulated data in every screen, test, and thesis artifact.
+- Currency is PHP and business dates use Asia/Manila. Timestamp storage format needs to be finalized with the implementation stack.
+- Offers should be comparable by variety, known grade, price per kg, pack size, store, municipality, and availability. Price-per-kg comparison must use an exact, approved conversion/rounding rule.
+- Manual seller review, one seller per checkout, pay on pickup, and confirmation-time stock holds are proposals pending the decisions in `DECISIONS.md`.
 
-## 2. Assumptions
+## 2. Actors and role matrix
 
-- There is no real client yet. The system is designed for a generic rice trading business with one warehouse that sells to retailers (sari-sari stores, carinderia) and to walk-in or individual customers.
-- The DSS runs on simulated sales data until real data is available. Simulated data must be clearly labeled as simulated in every document and demo.
-- Currency is PHP. Timezone is Asia/Manila (store timestamps in UTC, display in Manila time).
-- Products are sold per package (for example a 25 kg or 50 kg sack). Quantities are whole numbers.
+| Actor | Scope and allowed work | Must be denied by default |
+|---|---|---|
+| Platform reviewer | Review seller applications and seller status only when explicitly granted the reviewer permission. | Private stock, supplier cost, sales, orders, reports, or DSS; reviewer permission does not replace seller membership. |
+| Business owner | Manage an authorized business's staff, products, listings, stock, suppliers, sales, orders, reports, and DSS. | Any other business's private records. |
+| Stock handler | Perform permitted receipts, counts, adjustments, and inventory views for assigned business. | Staff administration, platform review, or other business data. |
+| Cashier | Make counter sales and handle the assigned business's pickup workflow if authorized. | Membership changes, private supplier costs unless granted, other businesses' ledgers, and unrelated orders. |
+| Buyer | Browse public listings across active stores and read or cancel eligible orders they own. | Exact stock balances, costs, unpublished product data, staff actions, and another buyer's orders. |
 
-## 3. Users and roles
+These roles are a planning matrix. Membership roles, permission granularity, and platform-review authority require confirmation before RF-002 through RF-006.
 
-- Admin: owner or manager. Full access. Approves retailer accounts, manages users, prices, DSS settings and reports.
-- Staff: processes orders, verifies payments, manages inventory, creates purchase orders, receives deliveries. Cannot manage users or DSS settings.
-- Customer: uses web or mobile. Browses, orders, uploads payment proof, tracks orders. Customer types: retailer (gets wholesale price once approved by admin) and walk\_in (retail price).
-- Suppliers are records managed by staff. They are not system users in v1.
+## 3. Tenant boundaries and public data
 
-## 4. Confirmed tech stack
+A business is an independent trader and the tenant boundary for private operational data. Every private seller operation requires an authenticated user with active membership in that business and the appropriate role and permission. Buyer operations use separate authentication and ownership checks; buyers do not need seller membership to read their own orders. Platform review operations require explicit reviewer permission and remain limited to that scope. A client-supplied business identifier is context only; it never proves access. Switching active business must clear old page state and isolate API caches, notifications, background jobs, and exports.
 
-- Backend: Node.js with TypeScript and NestJS. REST API, JWT authentication, role-based access control, and TypeORM.
-- Database: PostgreSQL only. TypeORM up/down migrations and seed scripts are required.
-- Web: React. Admin and staff dashboard plus customer storefront. Responsive.
-- Mobile: Expo managed React Native customer app using the same REST API as the web. There is no shared package or monorepo tooling in v1.
-- DSS: implemented inside the backend as a service module with a scheduled job. No separate ML service.
-- Testing: Jest unit tests for pricing, stock, status transitions and forecasting. API tests for the full order flow.
+The shared marketplace is a deliberately limited public surface. It returns only fields approved for publication, such as store name/municipality, variety, grade when known, price per kg, pack size, listing state, and a coarse availability indicator. It never returns exact private stock balances, purchase costs, supplier details, staff notes, sales, or DSS results. Only active sellers and published offers are selectable for a new order. Old orders remain visible to their buyer and selected seller under the final access policy.
 
-## 5. Functional requirements
+### Architecture and access flow
 
-### 5.1 Authentication and users
+```mermaid
+flowchart TD
+  Staff["Seller staff"] --> Membership{"Active membership and permission?"}
+  Membership -->|Allowed| Private["Business-scoped services"]
+  Membership -->|Denied| Deny["Deny request"]
+  Private --> Store[("PostgreSQL business records")]
+  Buyer["Flutter buyer"] --> Public["Published offer query"]
+  Buyer --> Own{"Buyer owns order?"}
+  Own -->|Yes| Order["Personal order view"]
+  Own -->|No| Deny
+  Public --> Select{"Active seller and listing?"}
+  Select -->|Yes| Checkout["Validate selected seller and price"]
+  Select -->|No| Deny
+  Checkout --> Private
+  Reviewer["Platform reviewer"] --> Review["Application and seller status only"]
+  Review --> Store
+```
 
-- FR-A1: Register and log in with email and password. Passwords are hashed (argon2 or bcrypt).
-- FR-A2: On registration a customer chooses customer\_type. A retailer pays retail price until an admin sets wholesale\_approved to true.
-- FR-A3: Admin can create staff accounts and deactivate users.
-- FR-A4: Role-based access is enforced on the server for every endpoint.
+A platform role does not grant access to seller workspaces. Business authorization must also cover direct API calls, nested resource references, scheduled tasks, cache keys, exports, and asynchronous work.
 
-### 5.2 Products
+## 4. Seller onboarding and publication
 
-- FR-P1: CRUD for products: name, variety, package\_kg, retail\_price, wholesale\_price, reorder\_point, lead\_time\_days, is\_active, image.
-- FR-P2: Changing a price never changes past orders, because order items store unit\_price.
-- FR-P3: Products with history are deactivated (is\_active = false), never hard-deleted.
+The following sequence is a proposal for RF-004 and RF-005, not an already approved policy.
 
-### 5.3 Inventory
+```mermaid
+flowchart TD
+  Apply["Seller application"] --> Review{"Authorized review"}
+  Review -->|Rejected| Rejected["Record decision and reason"]
+  Review -->|Approved| Activate["Activate business and owner membership"]
+  Activate --> Publish["Owner publishes an offer"]
+  Publish --> Public["Offer appears in marketplace"]
+  Public --> Check{"Seller active and offer published?"}
+  Check -->|No| Hidden["Hide and block new orders"]
+  Check -->|Yes| Order["Allow buyer to select seller"]
+```
 
-- FR-I1: stock\_on\_hand changes only through stock movements, inside a database transaction. Direct edits are not allowed.
-- FR-I2: Movement types: purchase\_receipt (positive), sale (negative), order\_cancelled (positive), adjustment (positive or negative, reason required, for example damage or recount).
-- FR-I3: Stock can never go below zero (database check constraint plus service validation).
-- FR-I4: Low-stock alert when stock\_on\_hand is at or below reorder\_point. Shown on the dashboard and sent as a notification to staff and admin.
-- FR-I5: Stock ledger view per product, filterable by date and type.
+Approval must be auditable and safe to retry. A seller cannot approve itself or directly grant itself platform privileges. Suspension behavior for open orders and held stock remains unresolved.
 
-### 5.4 Procurement
+## 5. Buyer journey and order ownership
 
-- FR-R1: CRUD for suppliers.
-- FR-R2: Purchase orders move through draft, ordered, received, cancelled. Each has items with qty and unit\_cost.
-- FR-R3: Receiving a purchase order (full receive only in v1) creates purchase\_receipt movements, updates stock, sets received\_at, then re-checks orders in awaiting\_stock.
-- FR-R4: Track payment\_status of each purchase order (unpaid or paid) to monitor payables.
-- FR-R5: From a low-stock alert or an awaiting\_stock order, staff can create a draft purchase order prefilled with the DSS suggested quantity.
+Proposed first marketplace journey:
 
-### 5.5 Orders and e-commerce
+1. Buyer searches by rice variety and municipality and compares published offers using common units.
+2. Buyer selects one seller. The seller remains visible through product detail, cart, review, and order tracking.
+3. The cart contains offers from one seller only. Adding an offer from another seller requires a clear keep-or-replace choice. The server rejects mixed-seller orders even if the client is bypassed.
+4. At checkout, the server validates listing ownership, seller/listing state, quantity, current terms, and buyer identity. In the proposed pickup contract, `price_version` changes whenever listing price or pack weight changes; stale accepted terms require buyer reconfirmation. The server recomputes totals and, after successful version validation, stores immutable price and pack-size snapshots.
+5. The seller sees only its own incoming order. The buyer can view only their own orders across stores. A buyer cannot infer another buyer's identity or history.
+6. Fulfillment and payment follow the state model chosen before RF-013. Pay-on-pickup is the current proposal; the previous delivery and online payment flows remain a conflict to resolve.
 
-- FR-O1: Customers browse active products. The price shown depends on their tier: wholesale\_price for approved retailers, retail\_price for everyone else.
-- FR-O2: Cart and checkout: choose delivery\_type (delivery or pickup), delivery\_address (for delivery) and payment\_method (cod, gcash or bank\_transfer). Delivery uses the flat fee in settings, which defaults to 0; no delivery coverage check is performed in v1.
-- FR-O3: On placing an order the server recomputes all prices (never trust client prices), snapshots unit\_price on each item, copies the current delivery fee to orders.delivery\_fee, and computes the total.
-- FR-O4: On placement, check stock for every item. If all items are available the status is pending. If any item is short the status is awaiting\_stock, no stock is deducted, staff are notified and a draft purchase order can be suggested.
-- FR-O5: When staff confirm a pending order, stock is deducted (movement type sale) atomically, using row locks so two orders cannot oversell the same stock.
-- FR-O6: For gcash and bank\_transfer the customer submits reference\_no and a JPG, PNG, or WebP proof image no larger than 5 MB. Staff verify or reject it. A non-COD order cannot move to preparing until its payment is verified. For COD, staff record the payment when the order is completed.
-- FR-O7: Status flow as defined in section 6. Every transition is written to order status history.
-- FR-O8: A customer can cancel before preparing. Staff can cancel with a reason. Cancelling after stock was deducted restores stock with an order\_cancelled movement.
-- FR-O9: Order history, a reorder button, and an in-app notification for each status change.
-- FR-O10: Printable invoice or receipt for each order.
+### Proposed hold and stock flow
 
-### 5.6 Reports and dashboard
+Confirmation-time hold is proposed and has not replaced the previous confirmation-time deduction rule yet.
 
-- Dashboard: today's sales, pending orders, awaiting\_stock orders, low-stock items, top products in the last 30 days.
-- Reports with date range and CSV export: sales by product, sales by customer type, inventory valuation (stock\_on\_hand times latest unit\_cost), purchase history by supplier, stock ledger. Products without received cost are listed as "No cost data", excluded from the total, and accompanied by a warning.
+```mermaid
+flowchart TD
+  Pending["Pending order: no hold"] --> Confirm{"Seller confirms and stock is available?"}
+  Confirm -->|No| Decline["Decline with no stock effect"]
+  Confirm -->|Yes| Hold["Create one hold transactionally"]
+  Hold --> Outcome{"Terminal outcome"}
+  Outcome -->|Cancel| Release["Release hold once"]
+  Outcome -->|Paid collection| Collect["Deduct physical stock and release hold once"]
+  Collect --> Sale["Write one completed sale"]
+```
 
-### 5.7 Customer mobile app
+Counter sales consume only available stock and cannot consume held quantity. A retry must not duplicate a hold, sale, receipt, or money effect. Define expiry, missed pickup, returns, partial collection, and cancellation cutoffs before implementing the complete order flow.
 
-- Register and log in, browse catalog, cart, checkout, upload payment proof, track orders, order history, reorder, notifications, profile and addresses.
-- Staff screens on mobile are out of scope for v1.
+## 6. Two-store acceptance scenario
 
-### 5.8 Non-functional requirements
+This synthetic walkthrough is an acceptance target for the proposed hold model. Jasmine is ₱62/kg at store A and ₱65/kg at store B. Both use equivalent pack details. A begins with 250 kg and B with 150 kg. The buyer orders 50 kg from A for ₱3,100. Store B's inventory and sales remain private and unaffected.
 
-- Security: HTTPS, hashed passwords, JWT with expiry, input validation, login rate limiting, no secrets in the repository (provide .env.example). Payment proofs are stored on server disk under gitignored uploads/, behind a storage interface, and served only through an authenticated endpoint.
-- Data privacy: collect only necessary personal data, in line with the Data Privacy Act of 2012 (RA 10173).
-- Money is stored as DECIMAL(10,2), never floating point.
-- All list endpoints are paginated.
-- Stock and order operations run in database transactions.
-- Notifications are in-app only. The web polls every 30 seconds; mobile refreshes notifications on app open and pull-to-refresh. Push notifications are out of scope for v1.
-- README explains setup, seeding, running tests and backing up the database.
-- Web is responsive. Customer pages are mobile-first.
+| Event | A on hand | A held | A available | A sales |
+|---|---:|---:|---:|---:|
+| Opening stock | 250 kg | 0 kg | 250 kg | ₱0 |
+| Submit 50 kg order | 250 kg | 0 kg | 250 kg | ₱0 |
+| Confirm order | 250 kg | 50 kg | 200 kg | ₱0 |
+| Sell 12 kg at counter for ₱744 | 238 kg | 50 kg | 188 kg | ₱744 |
+| Paid collection of 50 kg order | 188 kg | 0 kg | 188 kg | ₱3,844 |
+| Replay collection request | 188 kg | 0 kg | 188 kg | ₱3,844 |
 
-## 6. Order status flow
+In a fresh run, cancel after the 12 kg counter sale instead of collecting. A ends at 238 kg on hand, 0 kg held, 238 kg available, and ₱744 in sales. In both runs B remains at 150 kg and ₱0 in sales. Its DSS remains unchanged. A buyer sees only the buyer's own orders. A B manager may see A's published ₱62/kg offer as a marketplace buyer but cannot see A's private balances or reports.
 
-Stored statuses: awaiting\_stock, pending, confirmed, preparing, ready\_for\_pickup, out\_for\_delivery, completed, cancelled. `placed` is an order-placement event, not a stored status.
+## 7. Functional requirements retained for planning
 
-Transitions:
+Historical inventory semantics: transaction input quantities (including order and purchase-order lines) were positive magnitudes; `stock_movements.qty` was signed, with positive receipt/restoration, negative sale, and either-sign reasoned adjustment. The prior balance was the sum of signed movements and could not fall below zero. These historical semantics are retained for reconciliation and do not select the revised stock model, storage unit, or transaction precision.
 
-- placed -> pending if stock is sufficient, otherwise awaiting\_stock.
-- awaiting\_stock -> pending automatically after a purchase order is received and stock is now sufficient (checked oldest order first, staff notified). awaiting\_stock -> cancelled is allowed.
-- pending -> confirmed (staff action, stock is deducted) or cancelled.
-- confirmed -> preparing (blocked for non-COD until payment is verified) or cancelled (stock restored).
-- preparing -> ready\_for\_pickup (pickup orders) or out\_for\_delivery (delivery orders). Only an admin can cancel at this point, and stock is restored.
-- ready\_for\_pickup or out\_for\_delivery -> completed.
+These requirements remain in the scope unless a recorded decision changes them. Details marked as conflicts must be reconciled before dependent implementation.
 
-## 7. DSS specification
+- Identity: sign-in, sign-out/revocation, buyer identity, business memberships, server-side authorization, and platform review. Never let a client grant itself a role.
+- Products and listings: seller-private product records, safe deactivation, independently published offer records, price and pack snapshots, and no leakage of private fields.
+- Inventory: a ledger for receipts, counter sales, holds/releases if approved, and reasoned adjustments. Stock-changing transaction quantities must be positive. The current proposal uses whole-gram input, but this is not an approved universal precision. Physical and reserved balances are nonnegative, and reserved cannot exceed physical when holds are used. Changes must be atomic and auditable. Canonical units and transaction precision remain open decisions.
+- Procurement: seller-owned suppliers and purchase orders, receipt posting through the inventory service, and duplicate receipt protection. The historical specification also required each purchase order to track `payment_status` as unpaid or paid to monitor payables. Retain that as a historical requirement pending RF-009 reconciliation; it is not approval of the revised payment workflow.
+- Counter sales: cashier workflow, server-calculated totals, immutable line snapshots, stock safety, one receipt per operation, and retry protection.
+- Marketplace orders: buyer-owned history, selected seller, listing and price validation, recorded status transitions, and cancellation rules chosen before RF-013.
+- Reports and alerts: private per-business sales, stock, and purchasing views. Exports and background jobs enforce the same tenant boundary.
+- DSS: per-business data only, explainable inputs and units, simulated-data labeling, missing-history behavior, and explicit human acceptance of changes.
+- Historical requirements pending reconciliation (not optional in the prior specification and not approved for the revised contract): retail/wholesale tiers; web customer storefront; delivery addresses and fees; COD, GCash and bank transfer; payment proof uploads; notifications and printable receipts; dashboard metrics; ABC analysis; slow-moving flags; purchase-cost/margin alerts; and four-week weekly forecasting. Decide what is retained, replaced, or deferred before its dependent implementation task.
 
-### 7.1 Demand data
+## 8. Data and security constraints
 
-Weekly demand per product = sum of order\_items.qty for orders that are not cancelled, grouped by the week (Monday start, Manila time) of orders.created\_at. Weeks with no orders count as 0. Orders in awaiting\_stock are included because they represent real demand.
+The approved storage representation and transaction precision for weights, quantities, prices, conversions, and rounding are unresolved. The current proposal uses positive whole-gram transaction input; that is not a universal requirement or approval of grams as the canonical database unit. Until storage and pricing are selected, examples must identify their proposed units and implementations must not mix decimal floating point with integer minor units. Store order and sale price/weight snapshots so later listing edits do not change history.
 
-### 7.2 Demand forecast
+Use HTTPS for application and API traffic. Hash passwords with a secure password-hashing algorithm such as Argon2id or bcrypt, and rate-limit login attempts. Collect only necessary personal data. Use synthetic demo accounts and data. Protect credentials and payment artifacts. Paginate list APIs. Validate input at the API boundary. Authorize every private read and write on the server under the seller, buyer, or reviewer policy for that operation. Never commit secrets, real customer data, or unredacted private records.
 
-- Horizon: next 4 weeks per active product. Runs weekly as a scheduled job and on demand by an admin.
-- Candidate methods: 4-week moving average, simple exponential smoothing (alpha tried from 0.1 to 0.9 in steps of 0.1), and Holt's linear trend method.
-- Method selection: hold out the last 4 weeks, forecast them with each method, and pick the lowest WAPE, where WAPE = sum of absolute errors divided by sum of actual demand. Do not use MAPE because weeks with zero demand break it.
-- Minimum history is 8 weeks. With less, use the simple average and mark confidence as low. With all-zero history, forecast 0 and set WAPE to null. If no forecast exists yet, the UI displays "No forecast yet".
-- Output goes to the forecasts table: predicted\_qty (rounded up, never below 0), method, wape, generated\_at. Each run inserts new rows. The UI reads the latest generated\_at.
+## 9. API, database, DSS, and delivery references
 
-### 7.3 Reorder recommendation
+- Proposed API resources and examples: [API.md](API.md).
+- Tenant and service boundaries: [ARCHITECTURE.md](ARCHITECTURE.md).
+- Schema proposal and tenant-safe relationship guidance: [DATABASE.md](DATABASE.md).
+- Stock and order invariants: [BUSINESS_RULES.md](BUSINESS_RULES.md).
+- Competing DSS methods and proposed calculations: [DSS.md](DSS.md).
+- Mock evidence and unconfirmed point weights: [REQUIREMENTS.md](REQUIREMENTS.md).
+- RF tasks and prerequisites: [ISSUES.md](ISSUES.md) and [ROADMAP.md](ROADMAP.md).
 
-Window: the last 12 weeks of weekly demand (use what exists, minimum 4 weeks). Let d\_w be the average weekly demand, sigma\_w the standard deviation of weekly demand, L the product's lead\_time\_days, and Z the service level factor (default 1.65, about 95 percent, configurable by admin).
-
-- Safety stock SS = Z x sigma\_w x sqrt(L / 7)
-- Reorder point ROP = d\_w x (L / 7) + SS
-- Suggested order quantity = (average predicted weekly demand x (L + 7) / 7) + SS - stock\_on\_hand - quantity on open purchase orders (status ordered). Floor at 0 and round up to whole sacks.
-- Days of stock remaining = stock\_on\_hand divided by average predicted daily demand. When predicted demand is 0, the value is null and the UI displays "—".
-- Accepting a recommendation updates reorder\_point only when an admin explicitly clicks accept. It is never automatic.
-- Each recommendation shows the numbers it used (average demand, lead time, safety stock, stock on hand, open orders) so the logic can be explained to the panel.
-
-### 7.4 Product classification
-
-- ABC analysis sorts products by 90-day revenue descending. A applies while cumulative share before the product is below 80 percent, B while it is below 95 percent, and C otherwise. Products with zero revenue are C.
-- Slow-moving flag: stock\_on\_hand is above 0 and there were no sales in the last 30 days.
-
-### 7.5 Price and margin trend
-
-- Chart the average purchase unit\_cost per product per month (from received purchase orders) against retail and wholesale prices.
-- Gross margin percent = (selling price - latest unit\_cost) / selling price, shown for both price tiers.
-- Alert when margin falls below an admin-set threshold, and when the latest unit\_cost rose more than an admin-set percent over the previous purchase. Defaults are 5 percent for both and must be adjusted with a real client.
-
-### 7.6 DSS settings
-
-Admin-editable settings: Z service level, forecast horizon, margin threshold, cost increase threshold. Stored in a settings table.
-
-### 7.7 Simulated data
-
-Provide a seeded generator (reproducible) that creates about 18 months of orders for several products and customers of both types. It should include a mild upward trend, seasonal bumps (for example the December holidays and periods before typhoons), random noise, and a few stockouts. Running the generator on an empty database must produce a demo-ready system.
-
-## 8. Data model
-
-Based on ERD v1. Items marked (+) are additions beyond the ERD that was shown.
-
-- users: id PK, name, email (unique), phone (+), password\_hash, role (admin, staff, customer), is\_active (+), created\_at (+)
-- customers: id PK, user\_id FK (unique), customer\_type (retailer, walk\_in), business\_name (nullable), address, wholesale\_approved (+, default false)
-- products: id PK, name, variety, package\_kg (+), retail\_price, wholesale\_price, stock\_on\_hand, reorder\_point, lead\_time\_days (+, default 3), is\_active (+), image\_url (+)
-- orders: id PK, customer\_id FK, staff\_id FK to users (+, nullable, set on confirmation), status, payment\_method, delivery\_type (delivery, pickup), delivery\_address (+), delivery\_fee (+), total, created\_at, updated\_at (+)
-- order\_items: id PK, order\_id FK, product\_id FK, qty, unit\_price
-- order\_status\_history (+): id PK, order\_id FK, from\_status, to\_status, changed\_by FK to users, note, changed\_at
-- payments (+): id PK, order\_id FK, method, amount, reference\_no, proof\_image\_url, status (pending, verified, rejected), verified\_by FK to users, paid\_at, created\_at
-- suppliers: id PK, name, contact\_no, address
-- purchase\_orders: id PK, supplier\_id FK, created\_by FK to users (+), status (draft, ordered, received, cancelled), total\_cost (+), payment\_status (+, unpaid or paid), ordered\_at, received\_at
-- po\_items: id PK, po\_id FK, product\_id FK, qty, unit\_cost
-- stock\_movements: id PK, product\_id FK, type (purchase\_receipt, sale, order\_cancelled, adjustment), qty (signed integer), reference\_type (+, order, purchase\_order or manual), reference\_id (+), reason (+, nullable), created\_by (+, FK to users), created\_at
-- forecasts: id PK, product\_id FK, period (week start date), predicted\_qty, method (+), wape (+), generated\_at
-- notifications (+): id PK, user\_id FK, title, body, is\_read, created\_at
-- settings (+): key PK, value. The flat delivery fee is stored here and defaults to 0.
-
-Change from the earlier ERD note: stock movement type no longer uses in and out. The sign of qty gives the direction and type gives the reason. stock\_on\_hand must always equal the sum of qty for that product.
-
-Constraints and indexes:
-
-- stock\_on\_hand >= 0 (check constraint). qty > 0 on order\_items and po\_items.
-- Foreign keys on every FK column. No hard deletes on rows that are referenced.
-- Indexes: orders(created\_at), order\_items(product\_id), stock\_movements(product\_id, created\_at), forecasts(product\_id, generated\_at).
-
-## 9. API outline (REST, JSON, prefix /api/v1)
-
-- Auth: POST /auth/register, POST /auth/login, GET /auth/me
-- Users (admin): GET/POST/PATCH /users, PATCH /customers/:id/approve-wholesale
-- Products: GET /products, GET /products/:id, POST /products, PATCH /products/:id (staff, admin)
-- Orders: POST /orders, GET /orders, GET /orders/:id, PATCH /orders/:id/status, POST /orders/:id/payments, PATCH /payments/:id/verify, GET /payments/:id/proof
-- Inventory: GET /inventory, GET /inventory/movements, POST /inventory/adjustments
-- Suppliers and purchase orders: CRUD /suppliers, CRUD /purchase-orders, POST /purchase-orders/:id/receive
-- DSS: POST /dss/run, GET /dss/forecasts, GET /dss/reorder-recommendations, POST /dss/reorder-recommendations/:productId/accept, GET /dss/abc, GET /dss/price-trends, GET/PATCH /dss/settings
-- Reports: GET /reports/sales, /reports/inventory-valuation, /reports/purchases, /reports/dashboard
-- Notifications: GET /notifications, PATCH /notifications/:id/read
-
-## 10. Implementation phases and acceptance criteria
-
-1. Phase 0, setup: repository, environment config, PostgreSQL database, TypeORM up/down migrations, seed script, GitHub Actions CI, linting, and README.
-2. Phase 1, core: authentication, roles, products, inventory ledger. Acceptance: stock changes only through movements, stock never negative, tests pass.
-3. Phase 2, orders: ordering, payments, status flow, notifications. Acceptance: a full order from placement to completion works, cancellation restores stock, a concurrency test shows no overselling.
-4. Phase 3, procurement: suppliers, purchase orders, receiving, awaiting\_stock re-check.
-5. Phase 4, DSS forecasting: simulated data generator, demand aggregation, forecast methods, and forecast dashboards. Acceptance: results are reproducible with the same seed, and unit tests check the formulas against hand-computed examples.
-6. Phase 5, DSS recommendations and analytics: reorder recommendations, ABC, price trends, margin alerts, and DSS settings. Acceptance: results are reproducible with the same seed, and unit tests check the formulas against hand-computed examples.
-7. Phase 6, web admin and staff dashboard: inventory, procurement, orders, reports, DSS screens, notifications, and user management.
-8. Phase 7, web storefront: responsive customer catalog, cart, checkout, order tracking, history, reorder, notifications, and account pages.
-9. Phase 8, mobile: Expo customer app with all customer features.
-10. Phase 9, finish: reports, invoice, security hardening, documentation, and user acceptance testing.
-
-Every phase ends with passing tests, reversible migrations and an updated README.
-
-## 11. Instructions for the implementer
-
-- Treat this document as the source of truth. When something is ambiguous, choose the simplest reasonable option and record it in docs/DECISIONS.md.
-- Do not add features outside the scope. Do not change the schema without updating this document.
-- Keep business rules in the service layer, not in controllers or the UI.
-- Write tests for pricing tiers, stock deduction and restoration, status transitions, the forecasting methods and the reorder formulas.
-- Seed demo accounts: one admin, one staff, one approved retailer, one walk-in customer.
-- Never commit secrets.
-
-## 12. Open decisions for the team
-
-- Credit terms (utang) for retailers: common in rice trading, excluded from v1. Decide with a client.
-- Real client confirmation of delivery fee and operational settings.
-- Partial receiving of purchase orders.
-- Number of warehouses.
-- Real sales data from an actual client to replace the simulated data.
+No database schema, API endpoint set, order status list, payment contract, or forecast formula is approved for implementation merely by appearing as a proposal in these documents. Record unresolved decisions in `DECISIONS.md` before the dependent task begins.
