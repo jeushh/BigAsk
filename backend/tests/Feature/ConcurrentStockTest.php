@@ -22,7 +22,7 @@ class ConcurrentStockTest extends TestCase
 
     private function race(bool $sameKey): void
     {
-        if (! function_exists('pcntl_fork') || ! function_exists('pcntl_waitpid') || ! function_exists('pcntl_wifexited') || ! function_exists('pcntl_wexitstatus') || ! function_exists('pcntl_wifsignaled') || ! function_exists('pcntl_kill') || ! function_exists('stream_socket_pair')) {
+        if (! function_exists('pcntl_fork') || ! function_exists('pcntl_waitpid') || ! function_exists('pcntl_wifexited') || ! function_exists('pcntl_wexitstatus') || ! function_exists('pcntl_wifsignaled') || ! function_exists('posix_kill') || ! function_exists('stream_socket_pair')) {
             $this->markTestSkipped('Concurrent inventory tests require pcntl and socket-pair support.');
         }
 
@@ -180,7 +180,7 @@ class ConcurrentStockTest extends TestCase
     private function stopAndReapWorkers(array $children): bool
     {
         foreach ($children as $pid) {
-            @pcntl_kill($pid, SIGTERM);
+            @posix_kill($pid, SIGTERM);
         }
         $deadline = microtime(true) + 2;
         while ($children !== [] && microtime(true) < $deadline) {
@@ -197,7 +197,7 @@ class ConcurrentStockTest extends TestCase
         }
 
         foreach ($children as $pid) {
-            @pcntl_kill($pid, SIGKILL);
+            @posix_kill($pid, SIGKILL);
         }
         $stopped = true;
         foreach ($children as $pid) {
