@@ -3,14 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\RequiresRuntimeDatabase;
 
 class InventoryWorkflowTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseTransactions;
+    use RequiresRuntimeDatabase;
 
     private User $owner;
 

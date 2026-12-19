@@ -3,13 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\RequiresRuntimeDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseTransactions;
+    use RequiresRuntimeDatabase;
 
     public function test_mobile_token_authenticates_and_logout_revokes_it(): void
     {

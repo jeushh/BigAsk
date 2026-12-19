@@ -4,9 +4,12 @@ namespace Tests\Feature;
 
 // use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
+use Tests\DatabaseIndependentTest;
 
 class ExampleTest extends TestCase
 {
+    use DatabaseIndependentTest;
+
     /**
      * A basic test example.
      */
