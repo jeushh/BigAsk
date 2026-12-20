@@ -7,17 +7,6 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: riceflow
-          POSTGRES_PASSWORD: riceflow_ci_only
-          POSTGRES_DB: riceflow_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U riceflow -d riceflow_test"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -25,27 +14,108 @@ jobs:
       DB_CONNECTION: pgsql
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
-      DB_USERNAME: riceflow
-      DB_PASSWORD: riceflow_ci_only
       DB_DATABASE: riceflow_test
+      DB_USERNAME: riceflow_test_app
+      APP_ENV: testing
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
     steps:
       - uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL on loopback
+        id: postgres
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "admin_password=$POSTGRES_PASSWORD" >> "$GITHUB_OUTPUT"
+          export POSTGRES_PASSWORD
+          docker run --detach --network host --name riceflow-postgres \
+            -e POSTGRES_USER=riceflow_ci_admin \
+            -e POSTGRES_PASSWORD \
+            -e POSTGRES_DB=postgres postgres:18
+          for attempt in $(seq 1 30); do
+            if docker exec riceflow-postgres pg_isready -U riceflow_ci_admin -d postgres; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready on the expected loopback endpoint." >&2
+          exit 1
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: pdo_pgsql, pcntl
+          extensions: pdo_pgsql, pcntl, posix
           coverage: none
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: composer install --no-interaction --prefer-dist
-      - run: cp .env.example .env
-      - run: php artisan key:generate
-      - run: vendor/bin/pint --test
-      - run: php artisan test
-      - run: npm ci
+      - name: Install backend dependencies
+        run: composer install --no-interaction --prefer-dist
+      - name: Configure application key
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Provision isolated test database and roles
+        id: provision
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: postgres
+          PGUSER: riceflow_ci_admin
+          PGPASSWORD: ${{ steps.postgres.outputs.admin_password }}
+        run: bash bin/provision-ci-test-database.sh
+      - name: Run guarded migrations as migration role
+        env:
+          DB_CONNECTION: riceflow_blocked_bootstrap
+          APP_CONFIG_CACHE: /dev/null/riceflow-config.php
+          RICEFLOW_TEST_MIGRATION_HOST: 127.0.0.1
+          RICEFLOW_TEST_MIGRATION_PORT: 5432
+          RICEFLOW_TEST_MIGRATION_DATABASE: riceflow_test
+          RICEFLOW_TEST_MIGRATION_USERNAME: riceflow_test_migrator
+          RICEFLOW_TEST_MIGRATION_PASSWORD: ${{ steps.provision.outputs.migration_password }}
+        run: php bin/riceflow-test-migrations.php migrate
+      - name: Apply explicit test runtime permissions
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: riceflow_test
+          PGUSER: riceflow_test_migrator
+          PGPASSWORD: ${{ steps.provision.outputs.migration_password }}
+        run: bash bin/grant-ci-test-permissions.sh
+      - name: Enforce concurrency prerequisites
+        run: >-
+          php -r '$required = ["pcntl_fork", "pcntl_waitpid", "pcntl_wifexited", "pcntl_wexitstatus", "pcntl_wifsignaled", "posix_kill", "stream_socket_pair"]; foreach ($required as $function) { if (! function_exists($function)) { fwrite(STDERR, "Missing required concurrency function: $function\n"); exit(1); } }'
+      - name: Verify runtime identity and privilege boundaries
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: riceflow_test
+          PGUSER: riceflow_test_app
+          PGPASSWORD: ${{ steps.provision.outputs.runtime_password }}
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN
+            IF current_database() <> 'riceflow_test' OR current_user <> 'riceflow_test_app'
+              OR session_user <> 'riceflow_test_app' OR host(inet_server_addr()) <> '127.0.0.1'
+              OR inet_server_port() <> 5432 OR NOT has_schema_privilege(current_user, 'public', 'USAGE')
+              OR has_schema_privilege(current_user, 'public', 'CREATE')
+              OR has_database_privilege(current_user, current_database(), 'CREATE')
+              OR has_table_privilege(current_user, 'public.migrations', 'SELECT') THEN
+              RAISE EXCEPTION 'Runtime identity or privilege boundary failed';
+            END IF;
+          END $$;
+          SQL
+      - name: Run backend checks as restricted runtime role
+        env:
+          DB_PASSWORD: ${{ steps.provision.outputs.runtime_password }}
+        run: |
+          vendor/bin/pint --test
+          vendor/bin/phpunit --list-tests | grep -F 'Tests\Feature\ConcurrentStockTest::' > /dev/null
+          vendor/bin/phpunit --fail-on-skipped --fail-on-empty-test-suite
+      - name: Install frontend dependencies
+        run: npm ci
       - run: npm run typecheck
       - run: npm run build
   flutter:

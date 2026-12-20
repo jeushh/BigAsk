@@ -2,6 +2,16 @@
 
 This is a planning checklist, not evidence that checks passed. The checkout contains Laravel backend and migration files, Flutter client files, package manifests, tests, and a CI workflow. Their presence does not prove RF-001 acceptance or passing CI. The commands and environment must be confirmed from the actual package files, and successful outputs with commit/workflow evidence must be recorded before claiming completion. The documentation reconciliation did not run application tests or builds. Use synthetic data only unless field use and consent are approved.
 
+## Local PostgreSQL roles and targeted tests
+
+For local development, configure `backend/.env` with `riceflow_dev` and `riceflow_dev_app`. Keep the password blank in the tracked example and store the actual local password only in an untracked secret-bearing file or password manager. Do not use migration credentials as the Laravel runtime credentials.
+
+The guarded test migration runner accepts only `migrate` and `rollback` and pins the test database identity to `riceflow_test` on `127.0.0.1:5432` under `riceflow_test_migrator`. Before using it locally, provision that dedicated disposable test database and role separately, confirm it has no valuable data, then provide `RICEFLOW_TEST_MIGRATION_HOST`, `RICEFLOW_TEST_MIGRATION_PORT`, `RICEFLOW_TEST_MIGRATION_DATABASE`, `RICEFLOW_TEST_MIGRATION_USERNAME`, and `RICEFLOW_TEST_MIGRATION_PASSWORD` only to the runner process. Do not put these values in tracked files or the ordinary application `.env`.
+
+After guarded migration, an authorized database owner may apply the explicit test runtime permissions represented by `backend/bin/grant-ci-test-permissions.sh`. That script refuses targets other than `riceflow_test` at `127.0.0.1:5432`. Review its grants before adapting it locally. It is a test-specific permission matrix, not the production authorization model. Run database-backed PHPUnit tests only with `riceflow_test_app`, never the migrator role. CI provisions ephemeral passwords and a fresh PostgreSQL service, applies guarded migrations, grants the test matrix, then runs tests under the restricted runtime role.
+
+CI discovers the configured PHPUnit suites, verifies that `ConcurrentStockTest` is listed, and runs them once with skipped and empty suites treated as failures. A preflight checks the required PCNTL/POSIX functions. During guarded migration, CI blocks the default database connection and points the configuration cache to an unavailable path. The runtime test step uses its own test connection configuration. CI revokes PUBLIC access to the test database and public schema, then grants only the specified roles access.
+
 ## Archive prototype
 
 The supplied Phase 0 ZIP includes `prototype/RiceFlow.html` and `tests/dashboard.cjs`; neither file is present in this checkout. They are a disposable local UI illustration and browser check, not an implemented marketplace or evidence of persistent tenant isolation. If the team chooses to use the archive, review it separately and label any screenshots as prototype fixtures.
