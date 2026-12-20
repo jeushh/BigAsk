@@ -3,8 +3,8 @@
 namespace Tests\Feature;
 
 // use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
 use Tests\DatabaseIndependentTest;
+use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {

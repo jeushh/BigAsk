@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Tests\RequiresRuntimeDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\RequiresRuntimeDatabase;
 use Tests\TestCase;
 
 class AuthTest extends TestCase

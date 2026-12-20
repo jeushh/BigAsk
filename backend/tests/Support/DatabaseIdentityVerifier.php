@@ -35,8 +35,8 @@ final class DatabaseIdentityVerifier
      * Validate the supplied connection itself. Lifecycle callers must pass the
      * same connection instance that their protected operation will resolve.
      *
-     * @param array<string, mixed> $configuration
-     * @param callable(object): array<string, mixed> $retrieveIdentity
+     * @param  array<string, mixed>  $configuration
+     * @param  callable(object): array<string, mixed>  $retrieveIdentity
      */
     public static function verify(
         string $connectionName,

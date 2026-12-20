@@ -2,20 +2,20 @@
 
 namespace Tests\Unit;
 
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\DatabaseIndependentTest;
 use Tests\RequiresRuntimeDatabase;
+use Tests\Support\ConcurrentFixtureCleanupPlan;
+use Tests\Support\ConcurrentWorkerResult;
 use Tests\Support\DatabaseIdentityGuard;
 use Tests\Support\DatabaseIdentityVerifier;
-use Tests\Support\ConcurrentWorkerResult;
-use Tests\Support\ConcurrentFixtureCleanupPlan;
 use Tests\Support\FixtureCleanupCoordinator;
 use Tests\Support\GuardedTestMigrationLifecycle;
 use Tests\Support\TestLifecycleGuard;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
 
 final class DatabaseSafetyTest extends TestCase
 {
@@ -161,14 +161,22 @@ final class DatabaseSafetyTest extends TestCase
         $this->assertThrows(fn () => GuardedTestMigrationLifecycle::execute(
             'migrate', $configuration, $connection, fn () => $this->identity('runtime'),
             fn () => $connection,
-            function () use (&$called): int { $called = true; return 0; },
+            function () use (&$called): int {
+                $called = true;
+
+                return 0;
+            },
         ));
         $this->assertFalse($called);
 
         $this->assertThrows(fn () => GuardedTestMigrationLifecycle::execute(
             'migrate', $configuration, $connection, $identity,
             static fn () => new \stdClass,
-            function () use (&$called): int { $called = true; return 0; },
+            function () use (&$called): int {
+                $called = true;
+
+                return 0;
+            },
         ));
         $this->assertFalse($called);
 
@@ -190,7 +198,11 @@ final class DatabaseSafetyTest extends TestCase
         $this->assertThrows(fn () => GuardedTestMigrationLifecycle::execute(
             'rollback', $this->connectionConfig('migration'), $connection,
             fn () => $this->identity('runtime'), fn () => $connection,
-            function () use (&$called): int { $called = true; return 0; },
+            function () use (&$called): int {
+                $called = true;
+
+                return 0;
+            },
         ));
         $this->assertFalse($called);
         $this->assertThrows(fn () => GuardedTestMigrationLifecycle::execute(
@@ -224,7 +236,11 @@ final class DatabaseSafetyTest extends TestCase
         $this->assertThrows(fn () => GuardedTestMigrationLifecycle::execute(
             'migrate:rollback', $this->connectionConfig('migration'), $connection,
             fn () => $this->identity('migration'), fn () => $connection,
-            function () use (&$called): int { $called = true; return 0; },
+            function () use (&$called): int {
+                $called = true;
+
+                return 0;
+            },
         ));
         $this->assertFalse($called);
     }
@@ -258,22 +274,32 @@ final class DatabaseSafetyTest extends TestCase
         $events = [];
         $this->assertThrows(fn () => FixtureCleanupCoordinator::clean(
             false,
-            function () use (&$events): void { $events[] = 'verify'; },
-            function () use (&$events): void { $events[] = 'delete'; },
+            function () use (&$events): void {
+                $events[] = 'verify';
+            },
+            function () use (&$events): void {
+                $events[] = 'delete';
+            },
         ));
         $this->assertSame([], $events);
 
         $this->assertThrows(fn () => FixtureCleanupCoordinator::clean(
             true,
             static fn () => throw new RuntimeException('identity denied'),
-            function () use (&$events): void { $events[] = 'delete'; },
+            function () use (&$events): void {
+                $events[] = 'delete';
+            },
         ));
         $this->assertSame([], $events);
 
         FixtureCleanupCoordinator::clean(
             true,
-            function () use (&$events): void { $events[] = 'verify'; },
-            function () use (&$events): void { $events[] = 'delete-owned'; },
+            function () use (&$events): void {
+                $events[] = 'verify';
+            },
+            function () use (&$events): void {
+                $events[] = 'delete-owned';
+            },
         );
         $this->assertSame(['verify', 'delete-owned'], $events);
         $this->assertThrows(fn () => FixtureCleanupCoordinator::clean(true, static fn () => null, static fn () => throw new RuntimeException('cleanup failed')));

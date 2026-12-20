@@ -34,6 +34,6 @@ class RestockingBaselineTest extends TestCase
     {
         $s = new RestockingBaseline;
         $this->assertSame(0, $s->calculate(array_fill(0, 7, 0), true, 2, 0, 0, 0, 0, 0, 25000)['suggested_sacks']);
-        $this->assertSame(1,$s->calculate([1, 0, 0, 0, 0, 0, 0],true,0,0,0,0,0,0,25000)['suggested_sacks']);
+        $this->assertSame(1, $s->calculate([1, 0, 0, 0, 0, 0, 0], true, 0, 0, 0, 0, 0, 0, 25000)['suggested_sacks']);
     }
 }

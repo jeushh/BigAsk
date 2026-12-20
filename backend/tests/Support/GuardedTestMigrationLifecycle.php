@@ -10,9 +10,9 @@ final class GuardedTestMigrationLifecycle
     private const CONNECTION = 'riceflow_test_migrator';
 
     /**
-     * @param array<string, mixed> $configuration
-     * @param callable(string): object $resolveConnection
-     * @param callable(string, object): int $invokeMigration
+     * @param  array<string, mixed>  $configuration
+     * @param  callable(string): object  $resolveConnection
+     * @param  callable(string, object): int  $invokeMigration
      */
     public static function execute(
         string $operation,

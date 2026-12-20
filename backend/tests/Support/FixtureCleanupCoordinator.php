@@ -7,8 +7,8 @@ use RuntimeException;
 final class FixtureCleanupCoordinator
 {
     /**
-     * @param callable(): void $verifyRuntimeIdentity
-     * @param callable(): void $deleteOwnedFixtures
+     * @param  callable(): void  $verifyRuntimeIdentity
+     * @param  callable(): void  $deleteOwnedFixtures
      */
     public static function clean(bool $workersStopped, callable $verifyRuntimeIdentity, callable $deleteOwnedFixtures): void
     {

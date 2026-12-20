@@ -51,6 +51,6 @@ final class InventoryController extends Controller
 
     private function respond(Request $request, object $movement, int $business)
     {
-        return $request->is('api/*') ? response()->json(['data' => $movement]) : redirect("/businesses/$business")->with('notice','Recorded '.$movement->kind.' #'.$movement->id.'.');
+        return $request->is('api/*') ? response()->json(['data' => $movement]) : redirect("/businesses/$business")->with('notice', 'Recorded '.$movement->kind.' #'.$movement->id.'.');
     }
 }
