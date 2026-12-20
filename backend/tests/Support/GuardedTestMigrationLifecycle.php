@@ -22,9 +22,11 @@ final class GuardedTestMigrationLifecycle
         callable $resolveConnection,
         callable $invokeMigration,
     ): int {
-        if (! in_array($operation, ['migrate', 'rollback'], true)) {
-            throw new RuntimeException('Migration lifecycle operation is not authorized.');
-        }
+        $command = match ($operation) {
+            'migrate' => 'migrate',
+            'rollback' => 'migrate:rollback',
+            default => throw new RuntimeException('Migration lifecycle operation is not authorized.'),
+        };
 
         DatabaseIdentityVerifier::verify(
             self::CONNECTION, 'local', 'migration', $configuration,
@@ -37,7 +39,7 @@ final class GuardedTestMigrationLifecycle
                 throw new RuntimeException('Migration connection changed after identity verification.');
             }
 
-            return $invokeMigration($operation, $validatedConnection);
+            return $invokeMigration($command, $validatedConnection);
         } catch (\Throwable) {
             throw new RuntimeException('Guarded test migration operation failed.');
         }

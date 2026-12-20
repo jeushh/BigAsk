@@ -200,6 +200,35 @@ final class DatabaseSafetyTest extends TestCase
         ));
     }
 
+    public function test_guarded_lifecycle_maps_only_supported_operations_to_artisan_commands(): void
+    {
+        $connection = new \stdClass;
+        foreach (['migrate' => 'migrate', 'rollback' => 'migrate:rollback'] as $operation => $expected) {
+            $called = false;
+            $result = GuardedTestMigrationLifecycle::execute(
+                $operation, $this->connectionConfig('migration'), $connection,
+                fn () => $this->identity('migration'), fn () => $connection,
+                function (string $command, object $resolved) use ($expected, $connection, &$called): int {
+                    $called = true;
+                    $this->assertSame($expected, $command);
+                    $this->assertSame($connection, $resolved);
+
+                    return 0;
+                },
+            );
+            $this->assertTrue($called);
+            $this->assertSame(0, $result);
+        }
+
+        $called = false;
+        $this->assertThrows(fn () => GuardedTestMigrationLifecycle::execute(
+            'migrate:rollback', $this->connectionConfig('migration'), $connection,
+            fn () => $this->identity('migration'), fn () => $connection,
+            function () use (&$called): int { $called = true; return 0; },
+        ));
+        $this->assertFalse($called);
+    }
+
     public function test_test_lifecycle_rejects_missing_runtime_marker_and_migration_traits(): void
     {
         $this->assertThrows(fn () => TestLifecycleGuard::assertAuthorized('Tests\\Feature\\UnguardedTest', [
