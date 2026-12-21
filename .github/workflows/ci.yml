@@ -107,6 +107,10 @@ jobs:
             END IF;
           END $$;
           SQL
+      - name: Install frontend dependencies
+        run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
       - name: Run backend checks as restricted runtime role
         env:
           DB_PASSWORD: ${{ steps.provision.outputs.runtime_password }}
@@ -114,10 +118,6 @@ jobs:
           vendor/bin/pint --test
           vendor/bin/phpunit --list-tests | grep -F 'Tests\Feature\ConcurrentStockTest::' > /dev/null
           vendor/bin/phpunit --fail-on-skipped --fail-on-empty-test-suite
-      - name: Install frontend dependencies
-        run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
   flutter:
     runs-on: ubuntu-latest
     defaults:
