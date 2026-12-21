@@ -1,3 +1,22 @@
+model_reasoning_effort = "high"
+
 [agents]
 enabled = true
-max_concurrent_threads_per_session = 2
+max_concurrent_threads_per_session = 5
+max_depth = 1
+default_subagent_reasoning_effort = "high"
+
+[agents.backend_engineer]
+config_file = "agents/backend-engineer.toml"
+
+[agents.frontend_engineer]
+config_file = "agents/frontend-engineer.toml"
+
+[agents.mobile_engineer]
+config_file = "agents/mobile-engineer.toml"
+
+[agents.quality_security]
+config_file = "agents/quality-security.toml"
+
+[agents.qa_testing]
+config_file = "agents/qa-testing.toml"
