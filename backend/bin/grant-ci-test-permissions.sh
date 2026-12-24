@@ -117,6 +117,10 @@ BEGIN
        ) THEN
         RAISE EXCEPTION 'pgcrypto extension schema or PUBLIC execute boundary is invalid';
     END IF;
+    IF has_table_privilege('riceflow_test_app', 'public.businesses', 'UPDATE')
+       OR has_any_column_privilege('riceflow_test_app', 'public.businesses', 'UPDATE') THEN
+        RAISE EXCEPTION 'Seller runtime must not have businesses UPDATE privileges';
+    END IF;
     IF has_table_privilege('riceflow_test_app', 'public.users', 'SELECT')
        OR has_any_column_privilege('riceflow_test_app', 'public.users', 'SELECT')
        OR has_table_privilege('riceflow_test_app', 'public.users', 'INSERT')

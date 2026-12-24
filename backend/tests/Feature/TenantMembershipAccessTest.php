@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\TenantContext;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Tests\RequiresRuntimeDatabase;
 use Tests\Support\RiceFlowFixtureIds;
@@ -94,9 +95,22 @@ final class TenantMembershipAccessTest extends TestCase
 
     public function test_business_records_cannot_be_modified_by_seller_runtime_role(): void
     {
-        $changed = app(TenantContext::class)->run($this->ownerA, $this->businessA, fn () => DB::table('businesses')->where('id', $this->businessA)->update(['name' => 'Unauthorized edit']));
+        // Fresh CI denies UPDATE at the privilege boundary. Older local fixtures
+        // may retain UPDATE permission but must still be denied by RLS.
+        $canUpdate = DB::selectOne("SELECT has_column_privilege(current_user, 'public.businesses', 'name', 'UPDATE') AS allowed")->allowed;
 
-        $this->assertSame(0, $changed);
+        try {
+            app(TenantContext::class)->run($this->ownerA, $this->businessA, function () use ($canUpdate): void {
+                $changed = DB::table('businesses')->where('id', $this->businessA)->update(['name' => 'Unauthorized edit']);
+
+                // Assert inside the transaction so an unexpected write rolls back.
+                $this->assertTrue($canUpdate);
+                $this->assertSame(0, $changed);
+            });
+        } catch (QueryException $exception) {
+            $this->assertFalse($canUpdate);
+            $this->assertSame('42501', $exception->errorInfo[0] ?? null);
+        }
         $name = app(TenantContext::class)->run($this->ownerA, $this->businessA, fn () => DB::table('businesses')->where('id', $this->businessA)->value('name'));
         $this->assertSame('Fixture Rice A', $name);
     }
