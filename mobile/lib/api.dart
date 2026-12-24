@@ -5,7 +5,8 @@ import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+  final int? statusCode;
+  ApiException(this.message, {this.statusCode});
   @override
   String toString() => message;
 }
@@ -67,10 +68,11 @@ class RiceFlowApi {
       uri,
       abortTrigger: abortTrigger.future,
     );
+    final requestToken = _token;
     request.headers.addAll({
       'Accept': 'application/json',
       'Content-Type': 'application/json',
-      if (_token != null) 'Authorization': 'Bearer $_token',
+      if (requestToken != null) 'Authorization': 'Bearer $requestToken',
     });
     if (body != null) request.body = jsonEncode(body);
     late final http.Response response;
@@ -97,6 +99,15 @@ class RiceFlowApi {
       );
     }
     if (response.statusCode == 204) return {};
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      if (_token == requestToken) _token = null;
+      throw ApiException(
+        response.statusCode == 401
+            ? 'Your session has expired. Sign in again.'
+            : 'This inventory is unavailable for your account.',
+        statusCode: response.statusCode,
+      );
+    }
     Map<String, dynamic> data;
     try {
       data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -104,12 +115,24 @@ class RiceFlowApi {
       throw ApiException('The server returned an unreadable response.');
     }
     if (response.statusCode >= 400) {
+      if (response.statusCode >= 500) {
+        const statusMessage =
+            'The service is temporarily unavailable. Try again.';
+        throw ApiException(statusMessage, statusCode: response.statusCode);
+      }
       final errors = data['errors'];
       if (errors is Map && errors.isNotEmpty) {
-        throw ApiException((errors.values.first as List).first.toString());
+        final first = errors.values.first;
+        if (first is List && first.isNotEmpty) {
+          throw ApiException(
+            first.first.toString(),
+            statusCode: response.statusCode,
+          );
+        }
       }
       throw ApiException(
-        data['message']?.toString() ?? 'Request failed. Try again.',
+        'Request failed. Check your details and try again.',
+        statusCode: response.statusCode,
       );
     }
     return data;

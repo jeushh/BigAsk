@@ -8,11 +8,10 @@ use Illuminate\Validation\ValidationException;
 
 final class InventoryService
 {
-    public function __construct(private BusinessAccess $access) {}
+    public function __construct(private BusinessAccess $access, private TenantContext $tenantContext) {}
 
     public function record(User $user, int $business, string $kind, array $input): object
     {
-        $this->access->require($user, $business, true);
         // Normalize validated values so JSON numbers and form strings have the same retry identity.
         $payload = ['actor' => $user->id, 'kind' => $kind, 'product' => (int) $input['product_id']];
         if ($kind === 'receipt') {
@@ -22,9 +21,10 @@ final class InventoryService
         }
         $hash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($user, $business, $kind, $input, $payload, $hash) {
-            // Serialize keys per business before looking up a retry, including simultaneous first requests.
-            DB::table('businesses')->where('id', $business)->lockForUpdate()->firstOrFail();
+        return $this->tenantContext->run($user, $business, function () use ($user, $business, $kind, $input, $payload, $hash) {
+            $this->access->require($user, $business, true);
+            // Advisory transaction lock preserves retry serialization without UPDATE rights on businesses.
+            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['riceflow:inventory:'.$business]);
             $existing = DB::table('stock_movements')->where('business_id', $business)->where('idempotency_key', $input['idempotency_key'])->first();
             if ($existing) {
                 abort_unless(hash_equals($existing->request_hash, $hash), 409, 'Idempotency key was already used for another request.');
@@ -54,6 +54,6 @@ final class InventoryService
             DB::table('products')->where('business_id', $business)->where('id', $product->id)->update(['physical_grams' => (int) $product->physical_grams + $grams, 'updated_at' => $now]);
 
             return DB::table('stock_movements')->where('id', $id)->firstOrFail();
-        }, 3);
+        }, 'seller', 3);
     }
 }

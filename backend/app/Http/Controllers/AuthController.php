@@ -3,16 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Sanctum\TransientToken;
 
 final class AuthController extends Controller
 {
+    private static ?string $dummyPasswordHash = null;
+
     public function page()
     {
         return Inertia::render('Login');
@@ -21,14 +25,26 @@ final class AuthController extends Controller
     public function login(Request $request)
     {
         $data = $request->validate(['email' => 'required|email', 'password' => 'required|string', 'device_name' => 'sometimes|string|max:100']);
+        self::$dummyPasswordHash ??= Hash::make(Str::random(48));
         $user = User::where('email', $data['email'])->first();
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages(['email' => 'The credentials do not match a pilot account.']);
+        $passwordMatches = Hash::check($data['password'], $user?->password ?? self::$dummyPasswordHash);
+        if (! $user || ! $passwordMatches) {
+            throw ValidationException::withMessages(['email' => 'The provided credentials are invalid.']);
+        }
+        if (Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => $data['password']])->save();
         }
         if ($request->is('api/*')) {
-            return response()->json(['token' => $user->createToken($data['device_name'] ?? 'mobile', ['*'], now()->addDays(7))->plainTextToken]);
+            $token = app(TenantContext::class)->run($user, null, function () use ($data) {
+                $plain = bin2hex(random_bytes(32));
+                $row = DB::selectOne('SELECT riceflow_private.issue_personal_token(?, ?) AS id', [$data['device_name'] ?? 'mobile', hash('sha256', $plain)]);
+
+                return $row->id.'|'.$plain;
+            }, 'actor');
+
+            return response()->json(['token' => $token]);
         }
-        $membership = DB::table('business_memberships')->where('user_id', $user->id)->whereIn('role', ['owner', 'staff'])->orderBy('business_id')->first();
+        $membership = app(TenantContext::class)->run($user, null, fn () => DB::table('business_memberships')->where('user_id', $user->id)->where('status', 'active')->whereIn('role', ['owner', 'staff'])->orderBy('business_id')->first(), 'discover');
         abort_unless($membership, 403, 'A staff membership is required.');
         Auth::login($user);
         $request->session()->regenerate();
@@ -47,7 +63,7 @@ final class AuthController extends Controller
                     $request->session()->regenerateToken();
                 }
             } else {
-                $token->delete();
+                app(TenantContext::class)->run($request->user(), null, fn () => DB::selectOne('SELECT riceflow_private.revoke_personal_token(?) AS revoked', [$token->getKey()]), 'actor');
             }
 
             return response()->noContent();

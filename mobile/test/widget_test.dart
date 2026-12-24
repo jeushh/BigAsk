@@ -29,6 +29,74 @@ class _StalledBodyClient extends http.BaseClient {
 }
 
 void main() {
+  test('403 clears token even for non-JSON response', () async {
+    final headers = <String?>[];
+    final api = RiceFlowApi(
+      client: MockClient((request) async {
+        headers.add(request.headers['Authorization']);
+        if (request.url.path.endsWith('/login')) {
+          return http.Response(jsonEncode({'token': 'fictional-token'}), 200);
+        }
+        return http.Response('Forbidden', 403);
+      }),
+    );
+    await api.login('staff@example.test', 'fictional-password');
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        api.products(1),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 403),
+        ),
+      );
+    }
+    expect(headers, [null, 'Bearer fictional-token', null]);
+    api.close();
+  });
+
+  test('401 clears the API token and server errors are sanitized', () async {
+    var requestCount = 0;
+    final authorizationHeaders = <String?>[];
+    final api = RiceFlowApi(
+      client: MockClient((request) async {
+        requestCount++;
+        authorizationHeaders.add(request.headers['Authorization']);
+        if (request.url.path.endsWith('/login')) {
+          return http.Response(jsonEncode({'token': 'fictional-token'}), 200);
+        }
+        if (requestCount == 2) {
+          return http.Response(
+            jsonEncode({'message': 'secret database detail'}),
+            401,
+          );
+        }
+        return http.Response(
+          jsonEncode({'message': 'internal sql detail'}),
+          500,
+        );
+      }),
+    );
+    await api.login('fictional@example.test', 'fictional-password');
+    try {
+      await api.businesses();
+      fail('Expected unauthorized response.');
+    } on ApiException catch (error) {
+      expect(error.statusCode, 401);
+      expect(error.message, 'Your session has expired. Sign in again.');
+    }
+    try {
+      await api.businesses();
+      fail('Expected server error response.');
+    } on ApiException catch (error) {
+      expect(error.statusCode, 500);
+      expect(
+        error.message,
+        'The service is temporarily unavailable. Try again.',
+      );
+    }
+    expect(authorizationHeaders, [null, 'Bearer fictional-token', null]);
+    api.close();
+  });
+
   testWidgets('pilot login displays the authenticated live catalog', (
     tester,
   ) async {
@@ -277,7 +345,7 @@ void main() {
     api.close();
   });
 
-  testWidgets('failed store switch keeps the selected store with its catalog', (
+  testWidgets('failed store switch clears the previous store catalog', (
     tester,
   ) async {
     var firstStoreCatalogRequests = 0;
@@ -339,14 +407,84 @@ void main() {
     await tester.tap(find.text('Store B').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Store A'), findsOneWidget);
-    expect(find.text('Jasmine from A'), findsOneWidget);
-    expect(find.textContaining('Cannot refresh stock.'), findsOneWidget);
+    expect(find.text('Store B'), findsOneWidget);
+    expect(find.text('Jasmine from A'), findsNothing);
+    expect(
+      find.text('The service is temporarily unavailable. Try again.'),
+      findsOneWidget,
+    );
     expect(firstStoreCatalogRequests, 1);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(firstStoreCatalogRequests, 2);
-    expect(find.text('Jasmine from A'), findsOneWidget);
+    expect(firstStoreCatalogRequests, 1);
+    expect(find.text('Jasmine from A'), findsNothing);
+    api.close();
+  });
+
+  testWidgets('forbidden inventory response clears private data and session', (
+    tester,
+  ) async {
+    var productRequests = 0;
+    final api = RiceFlowApi(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/login')) {
+          return http.Response(jsonEncode({'token': 'fictional-token'}), 200);
+        }
+        if (request.url.path.endsWith('/businesses')) {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {'id': 1, 'name': 'Fictional store', 'is_demo': true},
+              ],
+              'last_page': 1,
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/products')) {
+          productRequests++;
+          if (productRequests > 1) {
+            return http.Response(jsonEncode({'message': 'Forbidden'}), 403);
+          }
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': 1,
+                  'name': 'Private Jasmine',
+                  'sack_grams': 25000,
+                  'price_centavos': 125000,
+                  'available_grams': 25000,
+                },
+              ],
+              'last_page': 1,
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'message': 'Forbidden'}), 403);
+      }),
+    );
+    await tester.pumpWidget(RiceFlowApp(api: api));
+    await tester.enterText(
+      find.byType(EditableText).at(0),
+      'staff@example.test',
+    );
+    await tester.enterText(
+      find.byType(EditableText).at(1),
+      'fictional-password',
+    );
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Private Jasmine'), findsOneWidget);
+    await tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pumpAndSettle();
+    expect(productRequests, 2);
+    expect(find.text('Private Jasmine'), findsNothing);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.byType(DropdownButton<int>), findsNothing);
     api.close();
   });
 

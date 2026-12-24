@@ -100,11 +100,20 @@ class _CatalogSessionState extends State<CatalogSession> {
       }
     } catch (error) {
       if (mounted) {
-        setState(
-          () => _error = _businesses == null
-              ? 'Sign in failed. $error'
-              : 'Cannot refresh stock. $error',
-        );
+        setState(() {
+          if (error is ApiException &&
+              (error.statusCode == 401 || error.statusCode == 403)) {
+            _businesses = null;
+            _business = null;
+            _products = [];
+            _password.clear();
+            _error = 'Inventory is unavailable. Sign in again or choose an authorized store.';
+          } else {
+            _error = _businesses == null
+                ? 'Sign in failed. $error'
+                : 'Cannot refresh stock. $error';
+          }
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -116,6 +125,8 @@ class _CatalogSessionState extends State<CatalogSession> {
     final selected = business ?? _business;
     if (selected == null) return;
     setState(() {
+      if (_business?.id != selected.id) _products = [];
+      _business = selected;
       _busy = true;
       _error = null;
     });
@@ -128,7 +139,23 @@ class _CatalogSessionState extends State<CatalogSession> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = 'Cannot refresh stock. $error');
+      if (mounted) {
+        final unauthorized =
+            error is ApiException &&
+            (error.statusCode == 401 || error.statusCode == 403);
+        setState(() {
+          _products = [];
+          if (unauthorized) {
+            _businesses = null;
+            _business = null;
+            _error = 'Inventory is unavailable. Sign in again or choose an authorized store.';
+          } else {
+            _error = error is ApiException
+                ? error.message
+                : 'Cannot refresh inventory. Try again.';
+          }
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -287,9 +314,7 @@ class _CatalogSessionState extends State<CatalogSession> {
             ),
           const SizedBox(height: 8),
           Text('Shop rice', style: Theme.of(context).textTheme.headlineMedium),
-          const Text(
-            'Availability is shared with your store’s live inventory.',
-          ),
+          const Text('Private inventory for authorized store staff.'),
           const SizedBox(height: 16),
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) ...[
@@ -303,7 +328,7 @@ class _CatalogSessionState extends State<CatalogSession> {
             ),
           ],
           if (_products.isEmpty && !_busy)
-            const Text('No products available yet. Pull down to refresh.'),
+            const Text('Inventory is unavailable. Pull down to try again.'),
           ..._products.map(
             (p) => Card(
               child: ListTile(

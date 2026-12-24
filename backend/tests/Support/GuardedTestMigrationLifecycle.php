@@ -12,7 +12,7 @@ final class GuardedTestMigrationLifecycle
     /**
      * @param  array<string, mixed>  $configuration
      * @param  callable(string): object  $resolveConnection
-     * @param  callable(string, object): int  $invokeMigration
+     * @param  callable(string, object, string): int  $invokeMigration
      */
     public static function execute(
         string $operation,
@@ -22,26 +22,37 @@ final class GuardedTestMigrationLifecycle
         callable $resolveConnection,
         callable $invokeMigration,
     ): int {
-        $command = match ($operation) {
-            'migrate' => 'migrate',
-            'rollback' => 'migrate:rollback',
+        [$command, $migrationPath] = match ($operation) {
+            'migrate-base' => ['migrate', 'database/migrations'],
+            'migrate-rls' => ['migrate', 'database/migrations/tenant_rls'],
+            'rollback-base' => ['migrate:rollback', 'database/migrations'],
+            'rollback-rls' => ['migrate:rollback', 'database/migrations/tenant_rls'],
             default => throw new RuntimeException('Migration lifecycle operation is not authorized.'),
         };
 
-        DatabaseIdentityVerifier::verify(
-            self::CONNECTION, 'local', 'migration', $configuration,
-            $validatedConnection, $retrieveIdentity,
-        );
+        try {
+            DatabaseIdentityVerifier::verify(
+                self::CONNECTION, 'local', 'migration', $configuration,
+                $validatedConnection, $retrieveIdentity,
+            );
+        } catch (\Throwable $error) {
+            throw new GuardedMigrationFailure('database_identity', $error);
+        }
 
         try {
             $current = $resolveConnection(self::CONNECTION);
             if ($current !== $validatedConnection) {
                 throw new RuntimeException('Migration connection changed after identity verification.');
             }
+        } catch (\Throwable $error) {
+            throw new GuardedMigrationFailure('connection_continuity', $error);
+        }
 
-            return $invokeMigration($command, $validatedConnection);
-        } catch (\Throwable) {
-            throw new RuntimeException('Guarded test migration operation failed.');
+        try {
+            return $invokeMigration($command, $validatedConnection, $migrationPath);
+        } catch (\Throwable $error) {
+            $phase = str_contains($operation, '-rls') ? 'tenant_rls_migration' : 'foundation_migration';
+            throw new GuardedMigrationFailure($phase, $error);
         }
     }
 

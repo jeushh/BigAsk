@@ -25,7 +25,8 @@ class DatabaseSeeder extends Seeder
                 if ($business) {
                     continue;
                 }
-                $business = DB::table('businesses')->insertGetId(['name' => $name, 'timezone' => 'Asia/Manila', 'is_demo' => true, 'created_at' => now(), 'updated_at' => now()]);
+                $handle = (Str::slug($name) ?: 'demo-business').'-demo-'.($index + 1);
+                $business = DB::table('businesses')->insertGetId(['name' => $name, 'handle' => $handle, 'timezone' => 'Asia/Manila', 'is_demo' => true, 'created_at' => now(), 'updated_at' => now()]);
                 $owner = User::firstOrCreate(['email' => 'owner'.($index + 1).'@riceflow.test'], ['name' => 'Fictional owner '.($index + 1), 'password' => $password]);
                 $buyer = User::firstOrCreate(['email' => 'buyer'.($index + 1).'@riceflow.test'], ['name' => 'Fictional buyer '.($index + 1), 'password' => $password]);
                 foreach ([[$owner, 'owner'], [$buyer, 'customer']] as [$user,$role]) {

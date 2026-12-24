@@ -24,6 +24,32 @@ final class DatabaseIdentityVerifier
         );
     }
 
+    public static function verifyAuthConnection(): void
+    {
+        $configuration = Config::get('database.connections.riceflow_auth', []);
+        self::assertAuthConnectionConfiguration('riceflow_auth', $configuration);
+        $connection = DB::connection('riceflow_auth');
+        $identity = self::retrievePostgresIdentity($connection);
+        if ($identity['database'] !== 'riceflow_test' || $identity['role'] !== 'riceflow_test_auth'
+            || $identity['session_role'] !== 'riceflow_test_auth' || $identity['host'] !== '127.0.0.1'
+            || $identity['port'] !== 5432 || $identity['superuser'] !== false || $identity['bypass_rls'] !== false
+            || $identity['createdb'] !== false || $identity['createrole'] !== false || $identity['replication'] !== false
+            || $identity['can_create_schema'] !== false) {
+            throw new RuntimeException('Authentication database identity is not authorized.');
+        }
+    }
+
+    /** @param array<string, mixed> $configuration */
+    public static function assertAuthConnectionConfiguration(string $connectionName, array $configuration): void
+    {
+        if ($connectionName !== 'riceflow_auth' || ($configuration['driver'] ?? null) !== 'pgsql'
+            || ($configuration['database'] ?? null) !== 'riceflow_test' || ($configuration['host'] ?? null) !== '127.0.0.1'
+            || ($configuration['port'] ?? null) != 5432 || ($configuration['username'] ?? null) !== 'riceflow_test_auth'
+            || (($configuration['url'] ?? null) !== null && ($configuration['url'] ?? '') !== '')) {
+            throw new RuntimeException('Authentication database configuration is not authorized.');
+        }
+    }
+
     public static function assertRuntimeDefaultConnection(string $name): void
     {
         if ($name !== 'pgsql') {

@@ -4,6 +4,12 @@ This record distinguishes approved owner decisions from unresolved implementatio
 
 ## Approved by the project owner — 18 December 2026
 
+### D-02 implementation clarification — canonical business key
+
+The owner-approved RF-002-B/C/D implementation clarification selects `business_id` as the canonical database tenant identifier. Existing memberships, products, suppliers, stock movements, inventory services, and composite foreign keys use `business_id`. Preserve those identities and relationships. Do not add a parallel `tenant_id` column. One independent business is one tenant, branches belong to their parent business, and users may hold separately authorized memberships in multiple businesses. This clarification only resolves the identifier naming conflict in D-02 and does not waive the approved membership, authorization, RLS, or isolation requirements.
+
+RLS implementation boundary identified during RF-002-B/C/D-R1: PostgreSQL custom settings set by a shared application connection are mutable by that connection and cannot independently prove the authenticated actor or active membership. Policies that trust only a caller-set `business_id` or `user_id` would therefore be unsafe. RF-002-R3 has authored source for versioned HMAC-SHA-256 context bound to actor, scope, business, backend PID, transaction ID, issue/expiry times, nonce, key ID, and database audience. A transaction-local setting carries the token, and protected PostgreSQL functions verify it and current membership. Actor-only discovery and seller-bound contexts are separate. Runtime credentials cannot read the verification table or directly read token rows. The application token signer uses dedicated configuration, not `APP_KEY`. The personal access token table remains owned by the environment migration role and has RLS enabled without FORCE. The exact-hash verifier is owned by the environment-specific non-login helper role and receives a verifier-only SELECT policy. Application roles have no direct token SELECT. Source readiness does not establish runtime enforcement. Local test PostgreSQL provisioning and restricted-role verification passed on 2026-12-24 (see RF-002 verification evidence below). Fresh hosted CI and development/deployment provisioning remain pending. Future public marketplace access requires a separately constrained published-field surface.
+
 ### D-01 — Technology stack
 
 - Backend: PHP with Laravel. Database: PostgreSQL.
@@ -115,7 +121,7 @@ These are limited observations from files inspected for this documentation task,
 
 | Needed before | Open detail |
 |---|---|
-| RF-001 / RF-002 | Exact safe RLS policy definitions; non-bypass application and migration roles; tenant-context propagation and cleanup for pooled/reused connections; branch hierarchy and composite constraints. |
+| RF-001 / RF-002 | Fresh hosted CI and development/deployment verification of RLS, helper ownership, signing material and grants; deployment key rotation and credential handling. Local test verification passed on 2026-12-24. Branch-level inventory allocation remains an RF-008 dependency. |
 | RF-004–006 | Reviewer permission assignment; seller suspension effects on open orders, reservations, payments, and branches; membership role/permission catalog and last-owner protection. |
 | RF-007 | Public marketplace fields and coarse availability; wholesale eligibility and visibility; seller package/minimum-quantity configuration and offer version contract. |
 | RF-008–010 | Stock-balance and ledger schema; reservation representation; transaction/idempotency boundaries; transfer and damaged-stock workflow; exact WMA costing precision and residual reconciliation. |
@@ -126,3 +132,7 @@ These are limited observations from files inspected for this documentation task,
 | RF-017–018 | Pilot participants, consent, evidence retention, and adviser-confirmed scoring weights. |
 
 No application behavior, schema, or endpoint is considered implemented merely because it appears in this decision record. Follow the RF dependencies in [ISSUES.md](ISSUES.md), and record further owner decisions here before implementing dependent behavior.
+
+## RF-002 verification evidence — 2026-12-24
+
+Local test-only guarded migrations and effective role/privilege checks passed on PostgreSQL 18. Seven tables have RLS enabled, six have FORCE RLS, and 29 policies were reported. PHPUnit passed 120 tests (806 assertions); Pint passed 66 files; React typecheck and production build passed. FAR-R2 Flutter formatting, analysis, 12 widget tests and web build passed. No development database was connected during the test provisioning sequence. These results do not establish fresh hosted CI, native mobile builds, deployment readiness or final RF-002 acceptance. Branch-level stock allocation remains deferred to RF-008.

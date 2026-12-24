@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\TenantContext;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\RequiresRuntimeDatabase;
+use Tests\Support\RiceFlowFixtureIds;
 use Tests\TestCase;
 
 class InventoryWorkflowTest extends TestCase
@@ -28,21 +30,21 @@ class InventoryWorkflowTest extends TestCase
 
     private int $supplier;
 
+    private int $foreignSupplier;
+
     protected function setUp(): void
     {
         parent::setUp();
-        $this->owner = User::factory()->create();
-        $this->buyer = User::factory()->create();
-        $this->business = DB::table('businesses')->insertGetId(['name' => 'Fictional A']);
-        $this->other = DB::table('businesses')->insertGetId(['name' => 'Fictional B']);
-        DB::table('business_memberships')->insert([
-            ['business_id' => $this->business, 'user_id' => $this->owner->id, 'role' => 'owner'],
-            ['business_id' => $this->business, 'user_id' => $this->buyer->id, 'role' => 'customer'],
-            ['business_id' => $this->other, 'user_id' => $this->owner->id, 'role' => 'customer'],
-        ]);
-        $this->product = DB::table('products')->insertGetId(['business_id' => $this->business, 'name' => 'Jasmine', 'sack_grams' => 25000, 'price_centavos' => 125000]);
-        $this->foreignProduct = DB::table('products')->insertGetId(['business_id' => $this->other, 'name' => 'Dinorado', 'sack_grams' => 50000, 'price_centavos' => 240000]);
-        $this->supplier = DB::table('suppliers')->insertGetId(['business_id' => $this->business, 'name' => 'Fictional supplier']);
+        $this->owner = User::query()->where('email', 'fixture-owner-a@riceflow.test')->firstOrFail();
+        $this->buyer = User::query()->where('email', 'fixture-buyer@riceflow.test')->firstOrFail();
+        $context = app(TenantContext::class);
+        $this->business = RiceFlowFixtureIds::BUSINESS_A;
+        $this->other = RiceFlowFixtureIds::BUSINESS_B;
+        $this->foreignProduct = RiceFlowFixtureIds::WORKFLOW_PRODUCT_B;
+        $this->foreignSupplier = RiceFlowFixtureIds::SUPPLIER_B;
+        $context->establish($this->owner, $this->business);
+        $this->product = RiceFlowFixtureIds::WORKFLOW_PRODUCT_A;
+        $this->supplier = RiceFlowFixtureIds::SUPPLIER_A;
     }
 
     private function receipt(): array
@@ -55,11 +57,16 @@ class InventoryWorkflowTest extends TestCase
         return ['product_id' => $this->product, 'sacks' => 1, 'idempotency_key' => (string) Str::uuid()];
     }
 
-    public function test_receiving_and_sale_update_the_same_customer_catalog(): void
+    public function test_receiving_and_sale_update_the_private_seller_catalog(): void
     {
         $this->actingAs($this->owner)->postJson("/api/v1/businesses/$this->business/receipts", $this->receipt())->assertOk()->assertJsonPath('data.grams', 50000);
         $this->postJson("/api/v1/businesses/$this->business/sales", $this->sale() + ['price_centavos' => 1])->assertOk()->assertJsonPath('data.total_centavos', 125000);
-        $this->actingAs($this->buyer)->getJson("/api/v1/businesses/$this->business/products")->assertOk()->assertJsonPath('data.0.available_grams', 25000);
+        $this->actingAs($this->owner)->getJson("/api/v1/businesses/$this->business/products")
+            ->assertOk()->assertJsonPath('data.0.available_grams', 25000)
+            ->assertJsonPath('data.0.physical_grams', 25000)
+            ->assertJsonPath('data.0.reserved_grams', 0);
+        $this->actingAs($this->buyer)->getJson("/api/v1/businesses/$this->business/products")
+            ->assertForbidden()->assertJsonMissingPath('data.0.physical_grams');
         $this->assertDatabaseHas('products', ['id' => $this->product, 'physical_grams' => 25000, 'reserved_grams' => 0]);
         $this->assertSame(25000, (int) DB::table('stock_movements')->where('product_id', $this->product)->sum('grams'));
     }
@@ -71,7 +78,7 @@ class InventoryWorkflowTest extends TestCase
         $this->postJson("/api/v1/businesses/$this->business/receipts", $data)->assertOk()->assertJsonPath('data.id', $first);
         $data['grams'] = 75000;
         $this->postJson("/api/v1/businesses/$this->business/receipts", $data)->assertStatus(409);
-        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertSame(1, DB::table('stock_movements')->where('product_id', $this->product)->count());
         $this->assertDatabaseHas('products', ['id' => $this->product, 'physical_grams' => 50000]);
     }
 
@@ -80,9 +87,9 @@ class InventoryWorkflowTest extends TestCase
         $this->actingAs($this->owner)->postJson("/api/v1/businesses/$this->business/receipts", $this->receipt())->assertOk();
         $data = $this->sale();
         $this->postJson("/api/v1/businesses/$this->business/sales", $data)->assertOk();
-        DB::table('products')->where('id', $this->product)->update(['price_centavos' => 130000]);
+        app(TenantContext::class)->run($this->owner, $this->business, fn () => DB::table('products')->where('id', $this->product)->update(['price_centavos' => 130000]));
         $this->postJson("/api/v1/businesses/$this->business/sales", $data)->assertOk()->assertJsonPath('data.total_centavos', 125000);
-        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertSame(2, DB::table('stock_movements')->where('product_id', $this->product)->count());
         $this->assertDatabaseHas('products', ['id' => $this->product, 'physical_grams' => 25000]);
     }
 
@@ -90,7 +97,7 @@ class InventoryWorkflowTest extends TestCase
     {
         $this->actingAs($this->buyer)->postJson("/api/v1/businesses/$this->business/receipts", $this->receipt())->assertForbidden();
         $this->actingAs($this->owner)->postJson("/api/v1/businesses/$this->other/sales", $this->sale())->assertForbidden();
-        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertSame(0, DB::table('stock_movements')->where('product_id', $this->product)->count());
     }
 
     public function test_cross_business_product_and_supplier_are_rejected(): void
@@ -98,18 +105,17 @@ class InventoryWorkflowTest extends TestCase
         $data = $this->receipt();
         $data['product_id'] = $this->foreignProduct;
         $this->actingAs($this->owner)->postJson("/api/v1/businesses/$this->business/receipts", $data)->assertNotFound();
-        $supplier = DB::table('suppliers')->insertGetId(['business_id' => $this->other, 'name' => 'Fictional foreign']);
         $data = $this->receipt();
-        $data['supplier_id'] = $supplier;
+        $data['supplier_id'] = $this->foreignSupplier;
         $this->postJson("/api/v1/businesses/$this->business/receipts", $data)->assertNotFound();
         $this->actingAs($this->buyer)->getJson("/api/v1/businesses/$this->other/products")->assertForbidden();
-        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertSame(0, DB::table('stock_movements')->where('product_id', $this->product)->count());
     }
 
     public function test_insufficient_stock_is_atomic(): void
     {
         $this->actingAs($this->owner)->postJson("/api/v1/businesses/$this->business/sales", $this->sale())->assertUnprocessable();
-        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertSame(0, DB::table('stock_movements')->where('product_id', $this->product)->count());
         $this->assertDatabaseHas('products', ['id' => $this->product, 'physical_grams' => 0]);
     }
 
@@ -122,7 +128,7 @@ class InventoryWorkflowTest extends TestCase
         $data['sacks'] = 0;
         $data['idempotency_key'] = 'invalid';
         $this->postJson("/api/v1/businesses/$this->business/sales", $data)->assertUnprocessable();
-        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertSame(0, DB::table('stock_movements')->where('product_id', $this->product)->count());
     }
 
     public function test_anonymous_catalog_is_protected(): void

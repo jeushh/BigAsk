@@ -75,7 +75,25 @@ jobs:
           RICEFLOW_TEST_MIGRATION_DATABASE: riceflow_test
           RICEFLOW_TEST_MIGRATION_USERNAME: riceflow_test_migrator
           RICEFLOW_TEST_MIGRATION_PASSWORD: ${{ steps.provision.outputs.migration_password }}
-        run: php bin/riceflow-test-migrations.php migrate
+        run: php bin/riceflow-test-migrations.php migrate-base
+      - name: Prepare synthetic tenant fixtures before RLS
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: riceflow_test
+          PGUSER: riceflow_test_migrator
+          PGPASSWORD: ${{ steps.provision.outputs.migration_password }}
+        run: bash bin/prepare-ci-test-fixtures.sh
+      - name: Apply guarded tenant RLS migration
+        env:
+          DB_CONNECTION: riceflow_blocked_bootstrap
+          APP_CONFIG_CACHE: /dev/null/riceflow-config.php
+          RICEFLOW_TEST_MIGRATION_HOST: 127.0.0.1
+          RICEFLOW_TEST_MIGRATION_PORT: 5432
+          RICEFLOW_TEST_MIGRATION_DATABASE: riceflow_test
+          RICEFLOW_TEST_MIGRATION_USERNAME: riceflow_test_migrator
+          RICEFLOW_TEST_MIGRATION_PASSWORD: ${{ steps.provision.outputs.migration_password }}
+        run: php bin/riceflow-test-migrations.php migrate-rls
       - name: Apply explicit test runtime permissions
         env:
           PGHOST: 127.0.0.1
@@ -83,6 +101,9 @@ jobs:
           PGDATABASE: riceflow_test
           PGUSER: riceflow_test_migrator
           PGPASSWORD: ${{ steps.provision.outputs.migration_password }}
+          RICEFLOW_CI_TENANT_CONTEXT_KEY: ${{ steps.provision.outputs.tenant_context_key }}
+          RICEFLOW_CI_TENANT_CONTEXT_KEY_ID: ${{ steps.provision.outputs.tenant_context_key_id }}
+          RICEFLOW_CI_TENANT_CONTEXT_AUDIENCE: ${{ steps.provision.outputs.tenant_context_audience }}
         run: bash bin/grant-ci-test-permissions.sh
       - name: Enforce concurrency prerequisites
         run: >-
@@ -102,8 +123,18 @@ jobs:
               OR inet_server_port() <> 5432 OR NOT has_schema_privilege(current_user, 'public', 'USAGE')
               OR has_schema_privilege(current_user, 'public', 'CREATE')
               OR has_database_privilege(current_user, current_database(), 'CREATE')
-              OR has_table_privilege(current_user, 'public.migrations', 'SELECT') THEN
+              OR has_table_privilege(current_user, 'public.migrations', 'SELECT')
+              OR has_table_privilege(current_user, 'riceflow_private.tenant_context_keys', 'SELECT')
+              OR has_table_privilege(current_user, 'public.personal_access_tokens', 'SELECT')
+              OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relname IN
+                    ('businesses', 'business_memberships', 'branches', 'products', 'suppliers', 'stock_movements')
+                    AND c.relrowsecurity AND c.relforcerowsecurity) <> 6 THEN
               RAISE EXCEPTION 'Runtime identity or privilege boundary failed';
+            END IF;
+            IF NOT (SELECT relrowsecurity AND NOT relforcerowsecurity AND pg_get_userbyid(relowner) = 'riceflow_test_migrator'
+                    FROM pg_class WHERE oid = 'public.personal_access_tokens'::regclass) THEN
+              RAISE EXCEPTION 'Personal token lookup ownership or RLS boundary failed';
             END IF;
           END $$;
           SQL
@@ -114,10 +145,18 @@ jobs:
       - name: Run backend checks as restricted runtime role
         env:
           DB_PASSWORD: ${{ steps.provision.outputs.runtime_password }}
+          RICEFLOW_AUTH_DB_USERNAME: riceflow_test_auth
+          RICEFLOW_AUTH_DB_PASSWORD: ${{ steps.provision.outputs.auth_password }}
+          RICEFLOW_TENANT_CONTEXT_KEY_ID: ${{ steps.provision.outputs.tenant_context_key_id }}
+          RICEFLOW_TENANT_CONTEXT_SIGNING_KEY: ${{ steps.provision.outputs.tenant_context_key }}
+          RICEFLOW_TENANT_CONTEXT_AUDIENCE: ${{ steps.provision.outputs.tenant_context_audience }}
         run: |
           vendor/bin/pint --test
           vendor/bin/phpunit --list-tests | grep -F 'Tests\Feature\ConcurrentStockTest::' > /dev/null
           vendor/bin/phpunit --fail-on-skipped --fail-on-empty-test-suite
+      - name: Remove disposable PostgreSQL container
+        if: always()
+        run: docker rm --force riceflow-postgres || true
   flutter:
     runs-on: ubuntu-latest
     defaults:
