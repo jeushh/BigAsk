@@ -173,9 +173,9 @@ No application behavior, schema, or endpoint is considered implemented merely be
 ## RF-003 verification evidence — 2026-12-25
 
 - The owner’s local run before FAR remediation recognized the applied membership migration in `riceflow_test`, checked ownership, grants, RLS, constraints and legacy-owner backfill, then verified both runtime identities and the signed tenant context. The guarded run completed with 241 PHPUnit tests, 1,817 assertions and 12 Flutter tests. The runtime-only path reused the earlier frontend build.
-- **RF-003 hosted CI pending. RF-003 acceptance remains open.** Run the updated guarded suite and record the exact RF-003 commit, workflow URL and final job results after a future authorized push. The previous local totals and RF-002 hosted result do not cover this remediation.
+- **RF-003 hosted CI passed. Final owner acceptance pending.** [GitHub Actions run 51764769212](https://github.com/jeushh/BigAsk/actions/runs/51764769212) succeeded for commit `7440b0c`. This supersedes earlier pending-CI notes for RF-003.
 - Pending evidence includes reviewer provisioning and authorization in RF-004 and buyer order ownership in RF-011–013. Development and deployment verification, including HTTPS and secure cookies, and native Android/iOS builds remain separate from the test database and web results.
 
 - FAR-R1 local guarded verification subsequently passed 245 PHP tests (1,927 assertions), Pint (80 files), TypeScript, Vite, 12 Flutter tests, analysis and web build. The already-applied migration was verified only. FAR-R2 introduces a restricted web POS destination and a missing-amount placeholder; its regression and hosted CI evidence remain pending. FAR-01 remains a mandatory RF-006 release gate.
 
-- Final local run on 2026-12-25 after remediation: 247 PHPUnit tests, 1,952 assertions and 12 Flutter tests passed. This run includes FAR-R2 and supersedes the pending FAR-R2 regression note above. Hosted CI for the RF-003 commit is pending.
+- Final local run on 2026-12-25 after remediation: 247 PHPUnit tests, 1,952 assertions and 12 Flutter tests passed. This run includes FAR-R2 and supersedes the pending FAR-R2 regression note above. Hosted CI results are recorded above.
