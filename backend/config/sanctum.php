@@ -50,7 +50,10 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Keep Sanctum's global check aligned with the DB-issued seven-day expiry.
+    // Clamp configuration so it cannot extend the protected row lifetime;
+    // malformed/zero values fail closed by expiring tokens after one minute.
+    'expiration' => max(1, min(10080, filter_var(env('SANCTUM_EXPIRATION_MINUTES', 10080), FILTER_VALIDATE_INT) ?: 1)),
 
     /*
     |--------------------------------------------------------------------------

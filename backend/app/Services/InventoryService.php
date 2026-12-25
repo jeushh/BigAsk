@@ -22,7 +22,7 @@ final class InventoryService
         $hash = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
 
         return $this->tenantContext->run($user, $business, function () use ($user, $business, $kind, $input, $payload, $hash) {
-            $this->access->require($user, $business, true);
+            $this->access->require($user, $business, $kind === 'receipt' ? 'inventory.receive' : 'pos.sales.create');
             // Advisory transaction lock preserves retry serialization without UPDATE rights on businesses.
             DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['riceflow:inventory:'.$business]);
             $existing = DB::table('stock_movements')->where('business_id', $business)->where('idempotency_key', $input['idempotency_key'])->first();

@@ -13,6 +13,7 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/businesses/{business}', [InventoryController::class, 'dashboard']);
+    Route::get('/businesses/{business}/pos', [InventoryController::class, 'pos']);
     Route::post('/businesses/{business}/receipts', [InventoryController::class, 'receive']);
     Route::post('/businesses/{business}/sales', [InventoryController::class, 'sell']);
 });

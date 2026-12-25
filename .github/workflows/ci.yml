@@ -145,6 +145,11 @@ jobs:
       - name: Run backend checks as restricted runtime role
         env:
           DB_PASSWORD: ${{ steps.provision.outputs.runtime_password }}
+          RICEFLOW_TEST_MIGRATION_HOST: 127.0.0.1
+          RICEFLOW_TEST_MIGRATION_PORT: 5432
+          RICEFLOW_TEST_MIGRATION_DATABASE: riceflow_test
+          RICEFLOW_TEST_MIGRATION_USERNAME: riceflow_test_migrator
+          RICEFLOW_TEST_MIGRATION_PASSWORD: ${{ steps.provision.outputs.migration_password }}
           RICEFLOW_AUTH_DB_USERNAME: riceflow_test_auth
           RICEFLOW_AUTH_DB_PASSWORD: ${{ steps.provision.outputs.auth_password }}
           RICEFLOW_TENANT_CONTEXT_KEY_ID: ${{ steps.provision.outputs.tenant_context_key_id }}
@@ -153,6 +158,7 @@ jobs:
         run: |
           vendor/bin/pint --test
           vendor/bin/phpunit --list-tests | grep -F 'Tests\Feature\ConcurrentStockTest::' > /dev/null
+          vendor/bin/phpunit --list-tests | grep -F 'Tests\Feature\ConcurrentMembershipRoleTest::' > /dev/null
           vendor/bin/phpunit --fail-on-skipped --fail-on-empty-test-suite
       - name: Remove disposable PostgreSQL container
         if: always()

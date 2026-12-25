@@ -2,21 +2,19 @@
 
 namespace App\Services;
 
+use App\Models\Business;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 final class BusinessAccess
 {
-    public function require(User $user, int $business, bool $staff = false): object
+    public function require(User $user, int $business, string $permission): Business
     {
         abort_unless($user->exists && $business > 0, 403);
-        $membership = DB::table('business_memberships')
-            ->where('business_id', $business)
-            ->where('user_id', $user->id)
-            ->where('status', 'active')
-            ->first();
-        abort_unless($membership && (! $staff || in_array($membership->role, ['owner', 'staff'], true)), 403);
+        $candidate = new Business;
+        $candidate->setAttribute('id', $business);
+        Gate::forUser($user)->authorize('access', [$candidate, $permission]);
 
-        return DB::table('businesses')->where('id', $business)->firstOrFail(['id', 'name', 'handle', 'timezone', 'is_demo']);
+        return Business::query()->whereKey($business)->firstOrFail(['id', 'name', 'handle', 'timezone', 'is_demo']);
     }
 }

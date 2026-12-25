@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\RoleAuthorization;
 use App\Services\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -44,12 +45,24 @@ final class AuthController extends Controller
 
             return response()->json(['token' => $token]);
         }
-        $membership = app(TenantContext::class)->run($user, null, fn () => DB::table('business_memberships')->where('user_id', $user->id)->where('status', 'active')->whereIn('role', ['owner', 'staff'])->orderBy('business_id')->first(), 'discover');
-        abort_unless($membership, 403, 'A staff membership is required.');
+        $membership = app(TenantContext::class)->run($user, null, function () use ($user): ?object {
+            foreach (DB::table('business_memberships')->where('user_id', $user->id)->where('status', 'active')->orderBy('business_id')->get(['business_id']) as $candidate) {
+                if (app(RoleAuthorization::class)->roles($user, (int) $candidate->business_id) !== []) {
+                    $candidate->destination = app(RoleAuthorization::class)->allows($user, (int) $candidate->business_id, 'inventory.view')
+                        ? '/businesses/'.$candidate->business_id
+                        : '/businesses/'.$candidate->business_id.'/pos';
+
+                    return $candidate;
+                }
+            }
+
+            return null;
+        }, 'discover');
+        abort_unless($membership, 403, 'An assigned business role is required.');
         Auth::login($user);
         $request->session()->regenerate();
 
-        return redirect('/businesses/'.$membership->business_id);
+        return redirect($membership->destination);
     }
 
     public function logout(Request $request)

@@ -28,12 +28,13 @@ type Props = {
         id: number;
         kind: string;
         grams: number;
-        total_centavos: number;
+        total_centavos?: number;
         created_at: string;
     }[];
     notice?: string;
 };
-const php = (n: number) =>
+export const php = (n: number | null | undefined) =>
+    typeof n !== "number" || !Number.isFinite(n) ? "—" :
     new Intl.NumberFormat("en-PH", {
         style: "currency",
         currency: "PHP",
@@ -42,7 +43,7 @@ const kg = (n: number) =>
     new Intl.NumberFormat("en-PH", { maximumFractionDigits: 3 }).format(
         n / 1000,
     );
-function EntryForm({
+export function EntryForm({
     mode,
     business,
     products,
@@ -50,7 +51,7 @@ function EntryForm({
 }: {
     mode: "receipt" | "sale";
     business: number;
-    products: Product[];
+    products: Pick<Product, "id" | "name" | "sack_grams" | "price_centavos">[];
     suppliers: Props["suppliers"];
 }) {
     const [weight, setWeight] = useState("25");

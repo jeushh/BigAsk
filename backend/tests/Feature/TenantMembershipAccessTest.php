@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\BusinessRoleManagement;
 use App\Services\TenantContext;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\RequiresRuntimeDatabase;
+use Tests\Support\AuthorizationAuditVerifier;
 use Tests\Support\RiceFlowFixtureIds;
 use Tests\TestCase;
 
@@ -52,13 +55,162 @@ final class TenantMembershipAccessTest extends TestCase
         $this->unrelated = $unrelated;
     }
 
-    public function test_active_staff_can_read_only_their_private_business_inventory(): void
+    public function test_cashier_web_login_and_pos_access_follow_assigned_role(): void
+    {
+        $this->withoutVite();
+        $roles = app(BusinessRoleManagement::class);
+        $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+        try {
+            $this->post('/login', ['email' => $this->shared->email, 'password' => 'fictional-only-test-password'])
+                ->assertRedirect("/businesses/{$this->businessA}/pos");
+            $this->get("/businesses/{$this->businessA}/pos")->assertOk();
+            $this->get("/businesses/{$this->businessB}/pos")->assertForbidden();
+        } finally {
+            $roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier');
+        }
+        $this->get("/businesses/{$this->businessA}/pos")->assertForbidden();
+    }
+
+    public function test_legacy_generic_staff_membership_is_unassigned_and_denied(): void
     {
         $this->actingAs($this->shared)->getJson("/api/v1/businesses/{$this->businessA}/products")
+            ->assertForbidden()->assertJsonMissingPath('data.0.physical_grams');
+        $this->getJson("/api/v1/businesses/{$this->businessB}/products")->assertForbidden();
+    }
+
+    public function test_owner_receives_detailed_inventory_projection_only_in_their_business(): void
+    {
+        $this->actingAs($this->ownerA)->getJson("/api/v1/businesses/{$this->businessA}/products")
             ->assertOk()->assertJsonPath('data.0.id', $this->productA)
             ->assertJsonPath('data.0.physical_grams', 0)
+            ->assertJsonPath('data.0.reserved_grams', 0)
             ->assertJsonPath('data.0.price_centavos', 125000);
         $this->getJson("/api/v1/businesses/{$this->businessB}/products")->assertForbidden();
+    }
+
+    public function test_owner_assigned_cashier_receives_restricted_projection_and_revocation_removes_access(): void
+    {
+        $roles = app(BusinessRoleManagement::class);
+
+        $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+        try {
+            $this->actingAs($this->shared)->getJson("/api/v1/businesses/{$this->businessA}/products")
+                ->assertOk()->assertJsonPath('data.0.id', $this->productA)
+                ->assertJsonMissingPath('data.0.physical_grams')
+                ->assertJsonMissingPath('data.0.reserved_grams')
+                ->assertJsonPath('data.0.available_grams', 0)
+                ->assertJsonPath('data.0.price_centavos', 125000);
+            $this->getJson("/api/v1/businesses/{$this->businessB}/products")->assertForbidden();
+        } finally {
+            $this->assertTrue($roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+        }
+
+        $this->actingAs($this->shared)->getJson("/api/v1/businesses/{$this->businessA}/products")->assertForbidden();
+    }
+
+    public function test_combined_cashier_and_inventory_staff_roles_grant_combined_view_without_owner_fields(): void
+    {
+        $roles = app(BusinessRoleManagement::class);
+        $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+        $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'inventory_staff'));
+
+        try {
+            $businesses = $this->actingAs($this->shared)->getJson('/api/v1/businesses')->assertOk()
+                ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $this->businessA)
+                ->assertJsonMissingPath('data.0.role');
+            $this->assertEqualsCanonicalizing(['cashier', 'inventory_staff'], $businesses->json('data.0.roles'));
+            $this->actingAs($this->shared)->getJson("/api/v1/businesses/{$this->businessA}/products")
+                ->assertOk()->assertJsonPath('data.0.id', $this->productA)
+                ->assertJsonPath('data.0.physical_grams', 0)
+                ->assertJsonPath('data.0.reserved_grams', 0)
+                ->assertJsonMissingPath('data.0.supplier_cost_centavos');
+            $this->get("/businesses/{$this->businessA}")->assertOk()
+                ->assertInertia(fn ($page) => $page->where('suppliers', [])->etc());
+        } finally {
+            $this->assertTrue($roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'inventory_staff'));
+            $this->assertTrue($roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+        }
+    }
+
+    public function test_role_assignment_is_idempotent_and_rejects_escalation_or_cross_business_targets(): void
+    {
+        $roles = app(BusinessRoleManagement::class);
+        $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+        try {
+            $this->assertFalse($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+            $this->assertPermissionDenied(fn () => $roles->assign($this->ownerA, $this->businessA, $this->ownerA->id, 'cashier'));
+            $this->assertPermissionDenied(fn () => $roles->revoke($this->ownerA, $this->businessA, $this->ownerA->id, 'cashier'));
+            $this->assertPermissionDenied(fn () => $roles->assign($this->ownerA, $this->businessB, $this->shared->id, 'cashier'));
+            $this->assertPermissionDenied(fn () => $roles->revoke($this->ownerA, $this->businessB, $this->shared->id, 'cashier'));
+            $this->assertPermissionDenied(fn () => $roles->revoke($this->shared, $this->businessA, $this->shared->id, 'cashier'));
+            try {
+                $roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'owner');
+                $this->fail('Owner role assignment must be rejected by the staff role API.');
+            } catch (HttpException $exception) {
+                $this->assertSame(422, $exception->getStatusCode());
+            }
+        } finally {
+            $roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier');
+        }
+    }
+
+    public function test_role_mutation_audit_counts_are_exact_for_assign_and_revoke_retries(): void
+    {
+        $roles = app(BusinessRoleManagement::class);
+        $audit = fn (string $action): int => AuthorizationAuditVerifier::countFor(
+            $this->businessA, $this->shared->id, 'cashier', $action, $this->ownerA->id,
+        );
+        $assignedBefore = $audit('assigned');
+        $revokedBefore = $audit('revoked');
+
+        try {
+            $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+            $this->assertSame($assignedBefore + 1, $audit('assigned'));
+            $this->assertFalse($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+            $this->assertSame($assignedBefore + 1, $audit('assigned'));
+
+            $this->assertTrue($roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+            $this->assertSame($revokedBefore + 1, $audit('revoked'));
+            $this->assertFalse($roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier'));
+            $this->assertSame($revokedBefore + 1, $audit('revoked'));
+        } finally {
+            $roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'cashier');
+        }
+    }
+
+    public function test_rolled_back_role_assignment_leaves_no_role_or_audit_event(): void
+    {
+        $roles = app(BusinessRoleManagement::class);
+        $assignedBefore = AuthorizationAuditVerifier::countFor(
+            $this->businessA, $this->shared->id, 'inventory_staff', 'assigned', $this->ownerA->id,
+        );
+        $connection = DB::connection();
+        $connection->beginTransaction();
+        try {
+            $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'inventory_staff'));
+        } finally {
+            $connection->rollBack();
+        }
+
+        $this->assertSame($assignedBefore, AuthorizationAuditVerifier::countFor(
+            $this->businessA, $this->shared->id, 'inventory_staff', 'assigned', $this->ownerA->id,
+        ));
+        $this->assertSame(0, app(TenantContext::class)->run(
+            $this->shared,
+            $this->businessA,
+            fn (): int => (int) DB::selectOne(
+                'SELECT count(*) AS aggregate FROM riceflow_private.effective_business_roles(?, ?)',
+                [$this->shared->id, $this->businessA],
+            )->aggregate,
+        ));
+        $this->assertTrue($roles->assign($this->ownerA, $this->businessA, $this->shared->id, 'inventory_staff'));
+        try {
+            $this->assertSame($assignedBefore + 1, AuthorizationAuditVerifier::countFor(
+                $this->businessA, $this->shared->id, 'inventory_staff', 'assigned', $this->ownerA->id,
+            ));
+        } finally {
+            $roles->revoke($this->ownerA, $this->businessA, $this->shared->id, 'inventory_staff');
+        }
     }
 
     public function test_customer_membership_does_not_grant_seller_inventory_access(): void
@@ -76,7 +228,10 @@ final class TenantMembershipAccessTest extends TestCase
     public function test_business_discovery_returns_only_authorized_active_seller_fields(): void
     {
         $this->actingAs($this->shared)->getJson('/api/v1/businesses')->assertOk()
+            ->assertJsonCount(0, 'data');
+        $this->actingAs($this->ownerA)->getJson('/api/v1/businesses')->assertOk()
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $this->businessA)
+            ->assertJsonPath('data.0.roles', ['owner'])->assertJsonMissingPath('data.0.role')
             ->assertJsonMissingPath('data.0.created_at')->assertJsonMissingPath('data.0.updated_at');
     }
 
@@ -121,5 +276,17 @@ final class TenantMembershipAccessTest extends TestCase
 
         $this->assertSame([RiceFlowFixtureIds::BRANCH_A], $branches->pluck('id')->map(fn ($id) => (int) $id)->all());
         $this->assertSame([$this->businessA], $branches->pluck('business_id')->unique()->map(fn ($id) => (int) $id)->values()->all());
+    }
+
+    private function assertPermissionDenied(callable $operation): void
+    {
+        try {
+            $operation();
+        } catch (QueryException $exception) {
+            $this->assertSame('42501', (string) ($exception->errorInfo[0] ?? $exception->getCode()));
+
+            return;
+        }
+        $this->fail('Expected PostgreSQL authorization denial.');
     }
 }
