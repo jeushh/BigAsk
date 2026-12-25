@@ -1,6 +1,6 @@
 name = "frontend_engineer"
 description = "Implement approved RiceFlow React, Inertia, TypeScript, Tailwind, shadcn/ui, accessibility, and web UI work within assigned ownership."
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"
 developer_instructions = """
 Implement only coordinator-assigned, owner-approved web frontend tasks.
 
